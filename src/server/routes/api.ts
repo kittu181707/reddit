@@ -6,9 +6,23 @@ import type {
   HintSeenResponse,
   InitResponse,
   PlantTrapResponse,
+  RaidResultResponse,
   ShareRouteResponse,
   SubscribeResponse,
 } from '../../shared/api';
+import {
+  applyProgressEvent,
+  buildLeaderboard,
+  buildPublicProfile,
+  defaultPlayerProfile,
+  parseLeaderboardRecords,
+  parsePlayerProfile,
+  upsertLeaderboard,
+  type LeaderboardRecord,
+  type PlayerProfile,
+  type ProgressEvent,
+  type ProgressUpdate,
+} from '../../shared/gamification';
 import {
   buildHouseRaidVaults,
   generateDailyHeist,
@@ -25,6 +39,7 @@ import type {
   DayStats,
   FloorConfig,
   FloorOutcome,
+  Grade,
   HintKind,
   HintsSeen,
   PlantedTrap,
@@ -417,6 +432,116 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     return [...custom, ...house].slice(0, 3);
   }
 
+  async function resolvePostDayKey(): Promise<string> {
+    const { postId } = deps.context;
+    if (!postId) return getUtcDayKey();
+    try {
+      const raw = await deps.redis.get(`vaultline:post:${postId}:dayKey`);
+      if (raw) return raw;
+    } catch {
+      // fall through to live UTC day
+    }
+    return getUtcDayKey();
+  }
+
+  async function loadProfile(
+    userKey: string | null,
+    dayKey: string
+  ): Promise<PlayerProfile> {
+    if (!userKey) return defaultPlayerProfile(dayKey);
+    try {
+      const raw = await deps.redis.get(`vaultline:profile:${userKey}`);
+      return parsePlayerProfile(raw, dayKey);
+    } catch {
+      return defaultPlayerProfile(dayKey);
+    }
+  }
+
+  async function saveProfile(
+    userKey: string | null,
+    profile: PlayerProfile
+  ): Promise<void> {
+    if (!userKey) return;
+    try {
+      await deps.redis.set(
+        `vaultline:profile:${userKey}`,
+        JSON.stringify(profile)
+      );
+    } catch (err) {
+      console.warn('Profile save failed:', err);
+    }
+  }
+
+  async function loadStreak(userKey: string | null): Promise<number> {
+    if (!userKey) return 0;
+    try {
+      const raw = await deps.redis.get(`vaultline:streak:${userKey}`);
+      return parseInt(raw ?? '0', 10) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  async function loadLeaderboardRecords(
+    dayKey: string
+  ): Promise<LeaderboardRecord[]> {
+    try {
+      const raw = await deps.redis.get(`vaultline:leaderboard:${dayKey}`);
+      return parseLeaderboardRecords(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  async function recordProgress(params: {
+    userKey: string | null;
+    dayKey: string;
+    streak: number;
+    event: ProgressEvent;
+  }): Promise<ProgressUpdate> {
+    const profile = await loadProfile(params.userKey, params.dayKey);
+    const { profile: nextProfile, reward } = applyProgressEvent(
+      profile,
+      params.event
+    );
+    await saveProfile(params.userKey, nextProfile);
+    return {
+      profile: buildPublicProfile(nextProfile, params.streak),
+      reward,
+    };
+  }
+
+  async function recordLeaderboard(params: {
+    userKey: string | null;
+    username: string;
+    dayKey: string;
+    score: number;
+    grade: Grade;
+    moves: number;
+  }) {
+    const records = await loadLeaderboardRecords(params.dayKey);
+    const record: LeaderboardRecord = {
+      username: params.username,
+      userKey: params.userKey ?? 'local',
+      score: params.score,
+      grade: params.grade,
+      moves: params.moves,
+      dayKey: params.dayKey,
+    };
+    const nextRecords = upsertLeaderboard(records, record, 20);
+    if (params.userKey) {
+      try {
+        await deps.redis.set(
+          `vaultline:leaderboard:${params.dayKey}`,
+          JSON.stringify(nextRecords)
+        );
+      } catch (err) {
+        console.warn('Leaderboard save failed:', err);
+      }
+    }
+    return buildLeaderboard(nextRecords, params.userKey);
+  }
+
   router.get('/init', async (c) => {
     const { postId } = deps.context;
     if (!postId) {
@@ -441,6 +566,8 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       clearsRaw,
       hintsRaw,
       plantedTomorrowRaw,
+      profile,
+      leaderboardRecords,
     ] = await Promise.all([
       loadPlantedTraps(dayKey),
       loadPlantedTraps(yesterdayKey),
@@ -458,6 +585,8 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       userKey
         ? deps.redis.get(`vaultline:planted:${tomorrowKey}:${userKey}`)
         : Promise.resolve(null),
+      loadProfile(userKey, dayKey),
+      loadLeaderboardRecords(dayKey),
     ]);
 
     const heist = generateDailyHeist(dayKey, traps);
@@ -469,6 +598,7 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       findAuthorTrapReport(traps, username) ??
       findAuthorTrapReport(prevTraps, username);
     const deadliestYesterdayTrap = findDeadliestTrap(prevTraps);
+    const leaderboard = buildLeaderboard(leaderboardRecords, userKey);
 
     return c.json<InitResponse>({
       type: 'init',
@@ -485,6 +615,8 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       plantedTomorrow: Boolean(plantedTomorrowRaw),
       yourTrapReport,
       deadliestYesterdayTrap,
+      profile: buildPublicProfile(profile, streak),
+      leaderboard,
     });
   });
 
@@ -512,7 +644,7 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       outcomes.push(parsed);
     }
 
-    const { userKey } = await resolveUser();
+    const { username, userKey } = await resolveUser();
     const dayKey = body.dayKey;
 
     const [stats, traps] = await Promise.all([
@@ -658,6 +790,32 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
 
     const rank = getRankForClears(cumulativeClears);
 
+    const progress = await recordProgress({
+      userKey,
+      dayKey,
+      streak,
+      event: {
+        type: 'run',
+        dayKey,
+        outcomes,
+        grade,
+        streak,
+        score,
+        moves: totalMoves,
+      },
+    });
+
+    const leaderboard = escaped
+      ? await recordLeaderboard({
+          userKey,
+          username,
+          dayKey,
+          score,
+          grade,
+          moves: totalMoves,
+        })
+      : buildLeaderboard(await loadLeaderboardRecords(dayKey), userKey);
+
     return c.json<CompleteRunResponse>({
       type: 'complete-run',
       stats: nextStats,
@@ -668,6 +826,9 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       cumulativeClears,
       rank,
       escaped,
+      profile: progress.profile,
+      reward: progress.reward,
+      leaderboard,
     });
   });
 
@@ -736,8 +897,8 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     const slot: Point = { x: body.slot.x, y: body.slot.y };
 
     const { username, userKey } = await resolveUser();
-    const todayKey = getUtcDayKey();
-    const tomorrowKey = nextUtcDayKey(todayKey);
+    const postDayKey = await resolvePostDayKey();
+    const tomorrowKey = nextUtcDayKey(getUtcDayKey());
 
     if (
       typeof body.targetDayKey === 'string' &&
@@ -799,10 +960,18 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     }
     await Promise.all(writes);
 
+    const progress = await recordProgress({
+      userKey,
+      dayKey: postDayKey,
+      streak: await loadStreak(userKey),
+      event: { type: 'plant_trap', dayKey: postDayKey },
+    });
+
     return c.json<PlantTrapResponse>({
       ok: true,
       message: `Trap armed for tomorrow's Floor ${floorIndex} (verified par ${check.par}).`,
       ...(check.par !== undefined ? { par: check.par } : {}),
+      progress,
     });
   });
 
@@ -821,6 +990,8 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     }
     const vaultId = body.vaultId;
     const cleared = body.cleared;
+    const { userKey } = await resolveUser();
+    const dayKey = await resolvePostDayKey();
 
     const list = await loadCustomRaidVaults();
     const idx = list.findIndex((v) => v.id === vaultId);
@@ -828,8 +999,21 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       list[idx]!.attempts += 1;
       if (cleared) list[idx]!.clears += 1;
       await deps.redis.set('vaultline:raid:custom', JSON.stringify(list));
+    } else if (!buildHouseRaidVaults().some((v) => v.id === vaultId)) {
+      return c.json<RaidResultResponse>(
+        { ok: false, message: 'Unknown raid vault.' },
+        400
+      );
     }
-    return c.json({ ok: true });
+
+    const progress = await recordProgress({
+      userKey,
+      dayKey,
+      streak: await loadStreak(userKey),
+      event: { type: 'raid_vault', dayKey, cleared },
+    });
+
+    return c.json<RaidResultResponse>({ ok: true, progress });
   });
 
   router.post('/create-vault', async (c) => {
@@ -840,7 +1024,7 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
         400
       );
     }
-    const { username } = await resolveUser();
+    const { username, userKey } = await resolveUser();
 
     const allowedTitle =
       typeof body.titlePreset === 'string'
@@ -927,10 +1111,19 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     const next = [vault, ...existing].slice(0, 12);
     await deps.redis.set('vaultline:raid:custom', JSON.stringify(next));
 
+    const dayKey = await resolvePostDayKey();
+    const progress = await recordProgress({
+      userKey,
+      dayKey,
+      streak: await loadStreak(userKey),
+      event: { type: 'publish_vault', dayKey },
+    });
+
     return c.json<CreateVaultResponse>({
       ok: true,
       message: `Vault "${allowedTitle}" verified (Par ${verifiedFloor.par}) and added to Raid Queue!`,
       vault,
+      progress,
     });
   });
 

@@ -1,7 +1,7 @@
 import './index.css';
 
 import { showToast } from '@devvit/web/client';
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type {
   CompleteRunResponse,
@@ -9,6 +9,7 @@ import type {
   HintSeenResponse,
   InitResponse,
   PlantTrapResponse,
+  RaidResultResponse,
   ShareRouteResponse,
   SubscribeResponse,
 } from '../shared/api';
@@ -25,6 +26,16 @@ import {
   stepFloor,
   type PlayState,
 } from '../shared/engine';
+import {
+  applyProgressEvent,
+  buildPublicProfile,
+  defaultPlayerProfile,
+  playerProfileFromPublic,
+  type LeaderboardEntry,
+  type ProgressReward,
+  type ProgressUpdate,
+  type PublicProfile,
+} from '../shared/gamification';
 import type {
   DailyHeist,
   FloorConfig,
@@ -37,10 +48,12 @@ import type {
   RankTitle,
   TrapPieceKind,
 } from '../shared/types';
-import { sound } from './audio';
+import { sound, type AudioMode } from './audio';
 import { EndDossier } from './components/EndDossier';
+import { ProgressionPanel } from './components/Progression';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
+import { computeBoardTension } from './tension';
 
 type ScreenMode = 'play' | 'dossier' | 'raid' | 'builder';
 
@@ -73,6 +86,8 @@ function fallbackInit(): InitResponse {
     plantedTomorrow: false,
     yourTrapReport: null,
     deadliestYesterdayTrap: null,
+    profile: buildPublicProfile(defaultPlayerProfile(dayKey), 0),
+    leaderboard: [],
   };
 }
 
@@ -86,7 +101,7 @@ export const App = () => {
   const [outcomes, setOutcomes] = useState<FloorOutcome[]>([]);
   const [heistCompleted, setHeistCompleted] = useState(false);
   const [showGhost, setShowGhost] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [audioMode, setAudioMode] = useState<AudioMode>(() => sound.mode);
   const [shaking, setShaking] = useState(false);
   const [caughtBannerVisible, setCaughtBannerVisible] = useState(false);
   const [hintsSeen, setHintsSeen] = useState<HintsSeen>({
@@ -94,6 +109,16 @@ export const App = () => {
     laser: false,
     vent: false,
   });
+  const [profile, setProfile] = useState<PublicProfile>(
+    () =>
+      initData.profile ??
+      buildPublicProfile(defaultPlayerProfile(initData.heist.dayKey), 0)
+  );
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(
+    () => initData.leaderboard ?? []
+  );
+  const [reward, setReward] = useState<ProgressReward | null>(null);
+  const [showProgress, setShowProgress] = useState(false);
 
   // Dossier result summary
   const [dossierSummary, setDossierSummary] = useState<{
@@ -131,6 +156,8 @@ export const App = () => {
           setInitData(parsed);
           setHintsSeen(parsed.hintsSeen);
           setPlayState(createInitialPlayState(parsed.heist.floors[0]));
+          if (parsed.profile) setProfile(parsed.profile);
+          if (parsed.leaderboard) setLeaderboard(parsed.leaderboard);
         }
       })
       .catch(() => {
@@ -149,6 +176,56 @@ export const App = () => {
 
   const currentPlayState =
     screen === 'raid' && raidState ? raidState : playState;
+
+  const tension = useMemo(
+    () => computeBoardTension(activeFloor, currentPlayState),
+    [activeFloor, currentPlayState]
+  );
+
+  const musicTension =
+    screen === 'play' || (screen === 'raid' && activeRaid)
+      ? tension.value
+      : 0.12;
+
+  useEffect(() => {
+    sound.setTension(musicTension);
+  }, [musicTension]);
+
+  const previousTensionLabel = useRef(tension.label);
+  useEffect(() => {
+    if (
+      tension.label === 'CRITICAL' &&
+      previousTensionLabel.current !== 'CRITICAL'
+    ) {
+      sound.playAlarm();
+    }
+    previousTensionLabel.current = tension.label;
+  }, [tension.label]);
+
+  const applyProgressUpdate = useCallback(
+    (update: ProgressUpdate | undefined) => {
+      if (!update) return;
+      setProfile(update.profile);
+      const result = update.reward;
+      if (result.leveledUp) {
+        sound.playLevelUp();
+      } else if (result.newlyUnlockedAchievements.length > 0) {
+        sound.playAchievement();
+      } else if (result.newlyCompletedMissions.length > 0) {
+        sound.playBonus();
+      }
+      if (result.newlyUnlockedAchievements.length > 0) {
+        showToast(
+          `Badge unlocked: ${result.newlyUnlockedAchievements[0]!.label}`
+        );
+      } else if (result.newlyCompletedMissions.length > 0) {
+        showToast(
+          `Contract complete: ${result.newlyCompletedMissions[0]!.label}`
+        );
+      }
+    },
+    []
+  );
 
   const triggerShake = () => {
     setShaking(true);
@@ -196,49 +273,93 @@ export const App = () => {
         clearedCount > 0
           ? initData.cumulativeClears + 1
           : initData.cumulativeClears;
+      const localStreak =
+        clearedCount > 0 ? Math.max(1, initData.streak) : initData.streak;
       setDossierSummary({
         grade: local.grade,
         score: local.score,
         beatPct: null,
-        streak:
-          clearedCount > 0 ? Math.max(1, initData.streak) : initData.streak,
+        streak: localStreak,
         cumulativeClears: nextClears,
         rank: getRankForClears(nextClears),
         escaped: localEscaped,
       });
+      setReward(null);
       setHeistCompleted(true);
       setScreen('dossier');
 
-      try {
-        const res = await fetch('/api/complete-run', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      const bankLocally = () => {
+        const totalMoves = finalOutcomes.reduce(
+          (sum, outcome) => sum + outcome.moves,
+          0
+        );
+        const { profile: nextProfile, reward: localReward } =
+          applyProgressEvent(playerProfileFromPublic(profile, heist.dayKey), {
+            type: 'run',
             dayKey: heist.dayKey,
             outcomes: finalOutcomes,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as CompleteRunResponse;
-          setInitData((prev) => ({
-            ...prev,
-            stats: data.stats,
-            streak: data.streak,
-            cumulativeClears: data.cumulativeClears,
-            rank: data.rank,
-          }));
-          setDossierSummary({
-            grade: data.grade,
-            score: data.score,
-            beatPct: data.beatPct,
-            streak: data.streak,
-            cumulativeClears: data.cumulativeClears,
-            rank: data.rank,
-            escaped: data.escaped ?? localEscaped,
+            grade: local.grade,
+            streak: localStreak,
+            score: local.score,
+            moves: totalMoves,
           });
+        setProfile(buildPublicProfile(nextProfile, localStreak));
+        setReward({ ...localReward, offline: true });
+      };
+
+      try {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 8000);
+        try {
+          const res = await fetch('/api/complete-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              dayKey: heist.dayKey,
+              outcomes: finalOutcomes,
+            }),
+            signal: controller.signal,
+          });
+          if (res.ok) {
+            const data = (await res.json()) as CompleteRunResponse;
+            setInitData((prev) => ({
+              ...prev,
+              stats: data.stats,
+              streak: data.streak,
+              cumulativeClears: data.cumulativeClears,
+              rank: data.rank,
+            }));
+            setDossierSummary({
+              grade: data.grade,
+              score: data.score,
+              beatPct: data.beatPct,
+              streak: data.streak,
+              cumulativeClears: data.cumulativeClears,
+              rank: data.rank,
+              escaped: data.escaped ?? localEscaped,
+            });
+            if (data.profile) setProfile(data.profile);
+            if (data.leaderboard) setLeaderboard(data.leaderboard);
+            if (data.reward) {
+              setReward(data.reward);
+              if (data.reward.leveledUp) {
+                sound.playLevelUp();
+              } else if (data.reward.newlyUnlockedAchievements.length > 0) {
+                sound.playAchievement();
+              } else if (data.reward.newlyCompletedMissions.length > 0) {
+                sound.playBonus();
+              }
+            } else {
+              bankLocally();
+            }
+          } else {
+            bankLocally();
+          }
+        } finally {
+          window.clearTimeout(timeout);
         }
       } catch {
-        // local summary already rendered
+        bankLocally();
       }
     },
     [
@@ -246,6 +367,7 @@ export const App = () => {
       heist.modifier.id,
       initData.streak,
       initData.cumulativeClears,
+      profile,
     ]
   );
 
@@ -269,11 +391,17 @@ export const App = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ vaultId, cleared }),
-      }).catch(() => {
-        // telemetry best-effort
-      });
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as RaidResultResponse;
+          applyProgressUpdate(data.progress);
+        })
+        .catch(() => {
+          // telemetry best-effort
+        });
     },
-    [raidAttemptReported]
+    [raidAttemptReported, applyProgressUpdate]
   );
 
   const handleCellTap = useCallback(
@@ -347,6 +475,13 @@ export const App = () => {
         sound.playWait(activeHeat);
       } else {
         sound.playStep(activeHeat);
+      }
+
+      if (nextState.status === 'playing') {
+        const nextTension = computeBoardTension(activeFloor, nextState);
+        if (nextTension.safeMoves <= 1 && nextTension.label !== 'CRITICAL') {
+          sound.playNearMiss();
+        }
       }
     },
     [
@@ -504,6 +639,7 @@ export const App = () => {
       const data = (await res.json()) as PlantTrapResponse;
       if (data.ok) {
         setInitData((prev) => ({ ...prev, plantedTomorrow: true }));
+        applyProgressUpdate(data.progress);
       }
       return { ok: data.ok, message: data.message };
     } catch {
@@ -527,6 +663,7 @@ export const App = () => {
           ...prev,
           raidQueue: [data.vault!, ...prev.raidQueue].slice(0, 3),
         }));
+        applyProgressUpdate(data.progress);
       }
       return { ok: data.ok, message: data.message };
     } catch {
@@ -605,14 +742,15 @@ export const App = () => {
           <button
             type="button"
             onClick={() => {
-              const next = !muted;
-              sound.muted = next;
-              setMuted(next);
+              const next = sound.cycleMode();
+              setAudioMode(next);
+              if (next !== 'muted') sound.playUi();
             }}
             className="min-h-[40px] px-2.5 py-1 rounded border border-[#F5EBD6]/20 bg-[#091828]/80 text-xs font-mono cursor-pointer"
-            title={muted ? 'Unmute audio' : 'Mute audio'}
+            title="Cycle audio: full score, SFX only, muted"
+            aria-label={`Audio mode: ${audioMode}`}
           >
-            {muted ? 'MUTE' : 'SFX'}
+            {audioMode === 'full' ? '♪ ON' : audioMode === 'sfx' ? '♪ SFX' : 'MUTE'}
           </button>
           {(screen === 'play' || (screen === 'raid' && activeRaid)) && (
             <button
@@ -781,6 +919,13 @@ export const App = () => {
             stats={initData.stats}
             plantedTomorrow={initData.plantedTomorrow}
             yourTrapReport={initData.yourTrapReport}
+            profile={profile}
+            reward={reward}
+            leaderboard={leaderboard}
+            onOpenProgress={() => {
+              sound.playUi();
+              setShowProgress(true);
+            }}
             onReplay={handleReplayAll}
             onOpenRaidQueue={() => {
               setActiveRaid(null);
@@ -964,6 +1109,13 @@ export const App = () => {
           />
         )}
       </main>
+      {showProgress && (
+        <ProgressionPanel
+          profile={profile}
+          leaderboard={leaderboard}
+          onClose={() => setShowProgress(false)}
+        />
+      )}
     </div>
   );
 };

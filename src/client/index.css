@@ -179,6 +179,39 @@
   animation: glint 2s ease-in-out infinite;
 }
 
+@keyframes reward-pop {
+  0% {
+    transform: translateY(8px) scale(0.97);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(-2px) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-reward-pop {
+  animation: reward-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes badge-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(212, 168, 67, 0);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(212, 168, 67, 0.35);
+  }
+}
+
+.animate-badge-glow {
+  animation: badge-glow 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-shake,
   .animate-pulse,
@@ -189,7 +222,9 @@
   .animate-stamp-slam,
   .animate-splash-cone,
   .animate-splash-thief,
-  .animate-glint {
+  .animate-glint,
+  .animate-reward-pop,
+  .animate-badge-glow {
     animation: none !important;
   }
 }

@@ -1,4 +1,10 @@
 import type {
+  LeaderboardEntry,
+  ProgressReward,
+  ProgressUpdate,
+  PublicProfile,
+} from './gamification';
+import type {
   DailyHeist,
   DayStats,
   FloorConfig,
@@ -28,6 +34,8 @@ export type InitResponse = {
   plantedTomorrow: boolean;
   yourTrapReport: TrapReport | null;
   deadliestYesterdayTrap: TrapReport | null;
+  profile?: PublicProfile;
+  leaderboard?: LeaderboardEntry[];
 };
 
 export type CompleteRunRequest = {
@@ -45,6 +53,9 @@ export type CompleteRunResponse = {
   cumulativeClears: number;
   rank: RankTitle;
   escaped: boolean;
+  profile?: PublicProfile;
+  reward?: ProgressReward;
+  leaderboard?: LeaderboardEntry[];
 };
 
 export type HintSeenRequest = {
@@ -67,11 +78,18 @@ export type PlantTrapResponse = {
   ok: boolean;
   message: string;
   par?: number;
+  progress?: ProgressUpdate;
 };
 
 export type RaidResultRequest = {
   vaultId: string;
   cleared: boolean;
+};
+
+export type RaidResultResponse = {
+  ok: boolean;
+  message?: string;
+  progress?: ProgressUpdate;
 };
 
 export type CreateVaultRequest = {
@@ -83,6 +101,7 @@ export type CreateVaultResponse = {
   ok: boolean;
   message: string;
   vault?: RaidVault;
+  progress?: ProgressUpdate;
 };
 
 export type ShareRouteRequest = {

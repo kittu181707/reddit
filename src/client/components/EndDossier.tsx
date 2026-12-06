@@ -3,6 +3,11 @@ import type { SubscribeResponse } from '../../shared/api';
 import { generateDailyHeist } from '../../shared/daily';
 import { evaluateDailyObjectives, formatRouteGlyph } from '../../shared/engine';
 import type {
+  LeaderboardEntry,
+  ProgressReward,
+  PublicProfile,
+} from '../../shared/gamification';
+import type {
   DailyHeist,
   DayStats,
   FloorOutcome,
@@ -13,6 +18,7 @@ import type {
   TrapReport,
 } from '../../shared/types';
 import { sound } from '../audio';
+import { NextCaseCountdown, RunRewardsCard } from './Progression';
 import { VaultBoard } from './VaultBoard';
 
 type EndDossierProps = {
@@ -29,6 +35,10 @@ type EndDossierProps = {
   stats: DayStats;
   plantedTomorrow: boolean;
   yourTrapReport: TrapReport | null;
+  profile: PublicProfile;
+  reward: ProgressReward | null;
+  leaderboard: LeaderboardEntry[];
+  onOpenProgress: () => void;
   onReplay: () => void;
   onOpenRaidQueue: () => void;
   onOpenBuilder: () => void;
@@ -58,6 +68,10 @@ export const EndDossier = ({
   stats,
   plantedTomorrow,
   yourTrapReport,
+  profile,
+  reward,
+  leaderboard,
+  onOpenProgress,
   onReplay,
   onOpenRaidQueue,
   onOpenBuilder,
@@ -406,9 +420,25 @@ export const EndDossier = ({
             >
               Replay Today
             </button>
+            <span className="text-[#F5EBD6]/65">
+              <NextCaseCountdown />
+            </span>
           </div>
         </div>
       </div>
+
+      {reward ? (
+        <RunRewardsCard
+          reward={reward}
+          profile={profile}
+          leaderboard={leaderboard}
+          onOpenProgress={onOpenProgress}
+        />
+      ) : (
+        <div className="rounded-lg border border-[#D4A843]/35 bg-[#0D2034] px-3 py-2.5 text-xs font-mono text-[#F5EBD6]/70">
+          Banking run rewards…
+        </div>
+      )}
 
       {/* Inline Floor & Ghost Preview */}
       {previewOpen && (

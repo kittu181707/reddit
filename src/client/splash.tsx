@@ -223,9 +223,32 @@ export const Splash = () => {
         </button>
         <div className="text-xs font-mono text-[#F5EBD6]/80 text-center">
           {statusLine}
-          {data && data.streak > 0 ? ` · ${data.streak}d streak` : ''}
+          {data && data.streak > 0 ? ` · 🔥 ${data.streak}d streak` : ''}
           {data && data.cumulativeClears > 0 ? ` · ${data.rank}` : ''}
         </div>
+        {data?.profile && (
+          <div className="w-full rounded-md border border-[#D4A843]/30 bg-[#091828]/80 px-3 py-1.5">
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-[#D4A843]">
+                LVL {data.profile.rank.level} ·{' '}
+                {data.profile.rank.title.toUpperCase()}
+              </span>
+              <span className="text-[#2AA198]">
+                {data.profile.missions.filter((m) => m.completed).length}/
+                {data.profile.missions.length} contracts
+              </span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#F5EBD6]/10">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.round(data.profile.rank.progress * 100)}%`,
+                  background: data.profile.rank.accent,
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

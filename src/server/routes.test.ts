@@ -981,3 +981,111 @@ void test('createPost generates day-specific titles, post flair, and pinned comm
   const uniqueTitles = new Set(createdPosts.map((p) => p.title));
   assert.equal(uniqueTitles.size, 8);
 });
+
+void test('POST /complete-run banks profile XP, reward breakdown, and gates daily leaderboard on escaped runs', async () => {
+  const today = getUtcDayKey();
+  const { app, redis } = createApiMocks({
+    userId: 'u_progress',
+    username: 'pro_thief',
+  });
+
+  // Caught on Floor 2 after clearing Floor 1 must NOT enter daily leaderboard
+  const caughtRes = await jsonReq<CompleteRunResponse>(
+    app,
+    '/complete-run',
+    'POST',
+    {
+      dayKey: today,
+      outcomes: [
+        {
+          floorIndex: 1,
+          cleared: true,
+          moves: 8,
+          par: 8,
+          gotBonus: false,
+          heatAdded: 0,
+          usedVent: false,
+          caughtAt: null,
+          route: [],
+        },
+        {
+          floorIndex: 2,
+          cleared: false,
+          moves: 4,
+          par: 8,
+          gotBonus: false,
+          heatAdded: 0,
+          usedVent: false,
+          caughtAt: { x: 2, y: 2 },
+          route: [],
+        },
+      ],
+    } satisfies CompleteRunRequest
+  );
+  assert.equal(caughtRes.status, 200);
+  assert.equal(caughtRes.data.escaped, false);
+  assert.equal(caughtRes.data.leaderboard?.length ?? 0, 0);
+
+  // Full 3-floor escape banks XP and claims #1 on daily leaderboard
+  const outcomes: FloorOutcome[] = [1, 2, 3].map((floorIndex) => ({
+    floorIndex: floorIndex as 1 | 2 | 3,
+    cleared: true,
+    moves: 8 + floorIndex,
+    par: 8 + floorIndex,
+    gotBonus: floorIndex === 1,
+    heatAdded: 0,
+    usedVent: false,
+    caughtAt: null,
+    route: [],
+  }));
+
+  const first = await jsonReq<CompleteRunResponse>(app, '/complete-run', 'POST', {
+    dayKey: today,
+    outcomes,
+  } satisfies CompleteRunRequest);
+  assert.equal(first.status, 200);
+  assert.ok(first.data.reward);
+  assert.ok(first.data.reward.xpEarned > 0);
+  assert.ok(first.data.profile);
+  assert.equal(first.data.profile.totalRuns, 2);
+  assert.equal(first.data.leaderboard?.length, 1);
+  assert.equal(first.data.leaderboard?.[0]!.isCurrentUser, true);
+  assert.equal(first.data.leaderboard?.[0]!.username, 'pro_thief');
+
+  const stored = JSON.parse(
+    redis.store.get('vaultline:profile:u_progress')!
+  ) as { xp: number; totalRuns: number };
+  assert.equal(stored.xp, first.data.profile.xp);
+  assert.equal(stored.totalRuns, 2);
+
+  // Exact same score replay does not farm XP
+  const replay = await jsonReq<CompleteRunResponse>(
+    app,
+    '/complete-run',
+    'POST',
+    {
+      dayKey: today,
+      outcomes,
+    } satisfies CompleteRunRequest
+  );
+  assert.equal(replay.data.reward?.xpEarned, 0);
+  assert.equal(replay.data.profile?.xp, first.data.profile.xp);
+  assert.equal(replay.data.leaderboard?.length, 1);
+});
+
+void test('POST /raid-result rejects unknown vaults without awarding progress', async () => {
+  const { app, redis } = createApiMocks({
+    userId: 'u_raider_unknown',
+    username: 'raider_unknown',
+  });
+  const res = await jsonReq<{ ok: boolean }>(app, '/raid-result', 'POST', {
+    vaultId: 'vault_does_not_exist',
+    cleared: true,
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.data.ok, false);
+  assert.equal(
+    redis.store.has('vaultline:profile:u_raider_unknown'),
+    false
+  );
+});
