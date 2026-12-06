@@ -84,6 +84,29 @@ export type PlantedTrap = {
   attempts: number;
 };
 
+export type TrapReport = {
+  floorIndex: 2 | 3;
+  author: string;
+  catches: number;
+  attempts: number;
+};
+
+export type HintsSeen = {
+  cone: boolean;
+  laser: boolean;
+  vent: boolean;
+};
+
+export type HintKind = keyof HintsSeen;
+
+export type RankTitle = 'Rookie' | 'Lockpick' | 'Cat Burglar' | 'Phantom';
+
+export type DailyObjective = {
+  id: 'no_wait' | 'vent_risk' | 'ruby_grab';
+  label: string;
+  achieved: boolean;
+};
+
 export type RaidVault = {
   id: string;
   titlePreset: string;
@@ -102,6 +125,7 @@ export type FloorOutcome = {
   gotBonus: boolean;
   heatAdded: number;
   usedVent: boolean;
+  waitedTurns?: number;
   caughtAt: Point | null;
   route: Point[];
 };
@@ -116,7 +140,6 @@ export type DayStats = {
   avgMoves: number;
   topHotspot: Point | null;
   topHotspotPct: number;
-  isSeededBaseline: boolean;
 };
 
 export type Grade = 'S' | 'A' | 'B' | 'C';

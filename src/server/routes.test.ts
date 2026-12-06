@@ -5,6 +5,7 @@ import type {
   CompleteRunResponse,
   CreateVaultRequest,
   CreateVaultResponse,
+  HintSeenResponse,
   InitResponse,
   PlantTrapRequest,
   PlantTrapResponse,
@@ -18,8 +19,10 @@ import {
   prevUtcDayKey,
   validatePlantedTrapOnFloor,
 } from '../shared/daily';
+import { evaluateDailyObjectives, getRankForClears } from '../shared/engine';
 import { buildFloorFromMotif, MOTIFS, PRESET_VAULT_TITLES } from '../shared/motifs';
 import type { FloorConfig, FloorOutcome, PlantedTrap, RaidVault } from '../shared/types';
+import { createPost } from './core/post';
 import { createApiRouter, type ApiDeps } from './routes/api';
 import { createTriggersRouter } from './routes/triggers';
 
@@ -284,12 +287,11 @@ void test('POST /complete-run aggregates hotspots, planted trap telemetry, beatP
   assert.equal(caughtF1Res.status, 200);
   assert.equal(caughtF1Res.data.score, 0);
   assert.equal(caughtF1Res.data.grade, 'C');
-  assert.equal(caughtF1Res.data.beatPct, 0);
+  assert.equal(caughtF1Res.data.beatPct, null);
   assert.equal(caughtF1Res.data.escaped, false);
   assert.equal(caughtF1Res.data.streak, 0);
   assert.deepEqual(caughtF1Res.data.stats.topHotspot, { x: 2, y: 3 });
   assert.equal(caughtF1Res.data.stats.topHotspotPct, 100);
-  assert.equal(caughtF1Res.data.stats.isSeededBaseline, false);
 
   // 2. Run clears F1 & F2, caught on F3 at {2,3} -> escaped false, F2/F3 trap attempts=1, F3 catches=1, streak=1
   const caughtF3Res = await jsonReq<CompleteRunResponse>(
@@ -790,4 +792,192 @@ void test('POST /raid-result rejects empty vaultId or non-boolean cleared with 4
     assert.equal(res.status, 400, `Expected 400 for /raid-result case: ${tc.name}`);
     assert.equal(res.data.ok, false);
   }
+});
+
+void test('GET /init returns zeroed real counts on fresh day with no invented stats', async () => {
+  const { app } = createApiMocks({
+    postId: 't3_fresh',
+    userId: 'u_fresh',
+    username: 'newthief',
+  });
+  const res = await jsonReq<InitResponse>(app, '/init', 'GET');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.stats.totalRuns, 0);
+  assert.equal(res.data.stats.totalClears, 0);
+  assert.equal(res.data.stats.floor1Clears, 0);
+  assert.equal(res.data.stats.ventUsers, 0);
+  assert.equal(res.data.stats.bonusCollectors, 0);
+  assert.equal(res.data.stats.avgMoves, 0);
+  assert.equal(res.data.stats.topHotspot, null);
+  assert.equal(res.data.stats.topHotspotPct, 0);
+  assert.equal(res.data.deadliestYesterdayTrap, null);
+  assert.equal(res.data.yourTrapReport, null);
+  assert.equal(res.data.rank, 'Rookie');
+  assert.deepEqual(res.data.hintsSeen, { cone: false, laser: false, vent: false });
+});
+
+void test('beatPct stays null below 5 real runs and computes dynamically from real score rankings once >= 5', async () => {
+  const today = getUtcDayKey();
+  const { app } = createApiMocks({
+    postId: 't3_pct',
+    userId: 'u_pct',
+    username: 'ranker',
+  });
+
+  const makeClear = (moves: number, gotBonus: boolean): FloorOutcome[] => [
+    {
+      floorIndex: 1,
+      cleared: true,
+      moves,
+      par: 6,
+      gotBonus,
+      heatAdded: 0,
+      usedVent: false,
+      waitedTurns: 0,
+      caughtAt: null,
+      route: [],
+    },
+  ];
+
+  // Runs 1-4: beatPct must remain null
+  for (let i = 0; i < 4; i++) {
+    const r = await jsonReq<CompleteRunResponse>(app, '/complete-run', 'POST', {
+      dayKey: today,
+      outcomes: makeClear(10 + i * 2, false),
+    } satisfies CompleteRunRequest);
+    assert.equal(r.data.beatPct, null);
+  }
+
+  // Run 5 with highest score (bonus=true, moves=6): beats 4 of 4 prior runs => 100%
+  const fifth = await jsonReq<CompleteRunResponse>(app, '/complete-run', 'POST', {
+    dayKey: today,
+    outcomes: makeClear(6, true),
+  } satisfies CompleteRunRequest);
+  assert.equal(fifth.data.stats.totalRuns, 5);
+  assert.equal(fifth.data.beatPct, 100);
+});
+
+void test('GET /init surfaces real deadliestYesterdayTrap and yourTrapReport payoff', async () => {
+  const today = getUtcDayKey();
+  const yesterday = prevUtcDayKey(today);
+  const prevTraps: PlantedTrap[] = [
+    {
+      id: 't_prev_1',
+      dayKey: yesterday,
+      floorIndex: 2,
+      slot: { x: 2, y: 2 },
+      piece: 'laser_even',
+      author: 'archon',
+      catches: 4,
+      attempts: 7,
+    },
+    {
+      id: 't_prev_2',
+      dayKey: yesterday,
+      floorIndex: 3,
+      slot: { x: 3, y: 3 },
+      piece: 'sentry_spin',
+      author: 'other_user',
+      catches: 1,
+      attempts: 5,
+    },
+  ];
+
+  const { app } = createApiMocks({
+    postId: 't3_trap_payoff',
+    userId: 'u_archon',
+    username: 'archon',
+    initialRedis: {
+      [`vaultline:traps:${yesterday}`]: JSON.stringify(prevTraps),
+    },
+  });
+
+  const res = await jsonReq<InitResponse>(app, '/init', 'GET');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data.deadliestYesterdayTrap, {
+    floorIndex: 2,
+    author: 'archon',
+    catches: 4,
+    attempts: 7,
+  });
+  assert.deepEqual(res.data.yourTrapReport, {
+    floorIndex: 2,
+    author: 'archon',
+    catches: 4,
+    attempts: 7,
+  });
+});
+
+void test('POST /hint-seen persists hintsSeen in Redis and daily objectives / rank ladder behave accurately', async () => {
+  const { app } = createApiMocks({
+    postId: 't3_hints',
+    userId: 'u_hints',
+    username: 'hintuser',
+  });
+
+  const h1 = await jsonReq<HintSeenResponse>(app, '/hint-seen', 'POST', {
+    hint: 'cone',
+  });
+  assert.equal(h1.status, 200);
+  assert.deepEqual(h1.data.hintsSeen, { cone: true, laser: false, vent: false });
+
+  const initRes = await jsonReq<InitResponse>(app, '/init', 'GET');
+  assert.deepEqual(initRes.data.hintsSeen, { cone: true, laser: false, vent: false });
+
+  assert.equal(getRankForClears(0), 'Rookie');
+  assert.equal(getRankForClears(3), 'Lockpick');
+  assert.equal(getRankForClears(7), 'Cat Burglar');
+  assert.equal(getRankForClears(15), 'Phantom');
+
+  const objs = evaluateDailyObjectives([
+    {
+      floorIndex: 1,
+      cleared: true,
+      moves: 6,
+      par: 6,
+      gotBonus: true,
+      heatAdded: 1,
+      usedVent: true,
+      waitedTurns: 0,
+      caughtAt: null,
+      route: [],
+    },
+  ]);
+  assert.equal(objs.every((o) => o.achieved), true);
+});
+
+void test('createPost generates day-specific titles, post flair, and pinned comment for Dec 9-16', async () => {
+  const redis = createMemoryRedis();
+  const createdPosts: Array<{ id: string; title: string }> = [];
+  const flairs: Array<{ postId: string; text: string }> = [];
+
+  for (let day = 9; day <= 16; day++) {
+    const dayKey = `2026-12-${String(day).padStart(2, '0')}`;
+    const post = await createPost(dayKey, {
+      subredditName: 'vaultline_test',
+      async submitCustomPost({ title }) {
+        const id = `t3_dec${day}` as const;
+        createdPosts.push({ id, title });
+        return { id };
+      },
+      async setPostFlair({ postId, text }) {
+        flairs.push({ postId, text: text ?? '' });
+      },
+      async submitComment() {
+        return {
+          id: `t1_pin_${day}`,
+          async distinguish() {},
+        };
+      },
+      redisSet: (k, v) => redis.set(k, v),
+    });
+    assert.equal(post.id, `t3_dec${day}`);
+    assert.equal(redis.store.get(`vaultline:post:t3_dec${day}:dayKey`), dayKey);
+    assert.equal(redis.store.get(`vaultline:posted:${dayKey}`), `t3_dec${day}`);
+  }
+
+  assert.equal(createdPosts.length, 8);
+  assert.equal(flairs.length, 8);
+  const uniqueTitles = new Set(createdPosts.map((p) => p.title));
+  assert.equal(uniqueTitles.size, 8);
 });

@@ -1,3 +1,5 @@
+import type { Grade } from '../shared/types';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
@@ -23,6 +25,16 @@ class SoundEngine {
       return this.ctx;
     } catch {
       return null;
+    }
+  }
+
+  public vibrate(pattern: number | number[]): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // ignore unsupported platforms (e.g. iOS Safari)
     }
   }
 
@@ -53,17 +65,30 @@ class SoundEngine {
     }
   }
 
-  public playStep(): void {
+  public playGuardBeat(heat = 0): void {
+    const pitchBoost = Math.min(heat, 5) * 28;
+    const tempo = Math.max(0.035, 0.07 - Math.min(heat, 4) * 0.007);
+    this.tone(135 + pitchBoost, 0.035, 'triangle', 0.035, 0.02);
+    this.tone(105 + pitchBoost, 0.035, 'sine', 0.025, 0.02 + tempo);
+  }
+
+  public playStep(heat = 0): void {
     this.tone(240, 0.06, 'triangle', 0.08);
+    this.playGuardBeat(heat);
+    this.vibrate(8);
   }
 
-  public playWait(): void {
+  public playWait(heat = 0): void {
     this.tone(175, 0.05, 'sine', 0.05);
+    this.playGuardBeat(heat);
+    this.vibrate(6);
   }
 
-  public playVent(): void {
+  public playVent(heat = 1): void {
     this.tone(330, 0.09, 'sine', 0.08, 0);
     this.tone(520, 0.12, 'triangle', 0.07, 0.05);
+    this.playGuardBeat(heat);
+    this.vibrate([10, 20, 12]);
   }
 
   public playLatch(): void {
@@ -71,26 +96,46 @@ class SoundEngine {
     this.tone(720, 0.09, 'triangle', 0.08, 0.045);
   }
 
-  public playLoot(): void {
+  public playLoot(heat = 0): void {
     this.playLatch();
     this.tone(587.33, 0.11, 'sine', 0.1, 0.06);
     this.tone(880, 0.18, 'sine', 0.1, 0.13);
+    this.playGuardBeat(heat);
+    this.vibrate([12, 18, 18]);
   }
 
-  public playBonus(): void {
+  public playBonus(heat = 0): void {
     this.tone(659.25, 0.09, 'sine', 0.09, 0);
     this.tone(987.77, 0.15, 'triangle', 0.09, 0.06);
+    this.playGuardBeat(heat);
+    this.vibrate(14);
   }
 
   public playCaught(): void {
-    this.tone(180, 0.14, 'sawtooth', 0.09, 0);
-    this.tone(125, 0.24, 'sawtooth', 0.08, 0.1);
+    this.tone(220, 0.12, 'sawtooth', 0.09, 0);
+    this.tone(155, 0.18, 'sawtooth', 0.08, 0.09);
+    this.tone(110, 0.28, 'triangle', 0.08, 0.18);
+    this.vibrate([35, 30, 50]);
   }
 
   public playCleared(): void {
     this.tone(440, 0.12, 'triangle', 0.09, 0);
     this.tone(554.37, 0.12, 'triangle', 0.09, 0.08);
     this.tone(659.25, 0.28, 'sine', 0.11, 0.16);
+    this.vibrate([15, 25, 25]);
+  }
+
+  public playStamp(grade: Grade): void {
+    // Low rubber-stamp thud + harmonic stinger
+    this.tone(95, 0.14, 'triangle', 0.12, 0.04);
+    if (grade === 'S' || grade === 'A') {
+      this.tone(523.25, 0.14, 'sine', 0.09, 0.12);
+      this.tone(659.25, 0.16, 'sine', 0.09, 0.18);
+      this.tone(783.99, 0.28, 'triangle', 0.1, 0.24);
+    } else {
+      this.tone(392, 0.14, 'triangle', 0.08, 0.12);
+      this.tone(493.88, 0.2, 'sine', 0.08, 0.18);
+    }
   }
 }
 

@@ -1,5 +1,6 @@
 import type {
   DailyModifierId,
+  DailyObjective,
   Direction,
   FloorConfig,
   FloorOutcome,
@@ -7,6 +8,7 @@ import type {
   GuardSpec,
   LaserSpec,
   Point,
+  RankTitle,
 } from './types';
 
 export type PlayState = {
@@ -16,6 +18,7 @@ export type PlayState = {
   hasBonus: boolean;
   heat: number;
   usedVent: boolean;
+  waitedTurns: number;
   route: Point[];
   inputs: Point[];
   status: 'playing' | 'caught' | 'cleared';
@@ -121,6 +124,7 @@ export function createInitialPlayState(floor: FloorConfig): PlayState {
     hasBonus: false,
     heat: 0,
     usedVent: false,
+    waitedTurns: 0,
     route: [{ ...floor.start }],
     inputs: [],
     status: 'playing',
@@ -165,6 +169,7 @@ export function stepFloor(
   const hasBonus = state.hasBonus || pickedBonus;
   const heat = state.heat + heatGain;
   const usedVent = state.usedVent || ventResult.usedVent;
+  const waitedTurns = state.waitedTurns + (waited ? 1 : 0);
   const route = [...state.route, { ...landed }];
   const inputs = [...state.inputs, { ...target }];
 
@@ -178,6 +183,7 @@ export function stepFloor(
         hasBonus,
         heat,
         usedVent,
+        waitedTurns,
         route,
         inputs,
         status: 'caught',
@@ -196,6 +202,7 @@ export function stepFloor(
         hasBonus,
         heat,
         usedVent,
+        waitedTurns,
         route,
         inputs,
         status: 'cleared',
@@ -218,6 +225,7 @@ export function stepFloor(
       hasBonus,
       heat,
       usedVent,
+      waitedTurns,
       route,
       inputs,
       status: 'playing',
@@ -298,4 +306,36 @@ export function formatRouteGlyph(
     return `VAULTLINE #${num} [${grade}] | ${firstOutcome ? `F${firstOutcome.floorIndex}:X(${firstOutcome.moves})` : 'CAUGHT'}`;
   }
   return `VAULTLINE #${num} [${grade}] | ${parts.join(' · ')}`;
+}
+
+export function getRankForClears(cumulativeClears: number): RankTitle {
+  if (cumulativeClears >= 15) return 'Phantom';
+  if (cumulativeClears >= 7) return 'Cat Burglar';
+  if (cumulativeClears >= 3) return 'Lockpick';
+  return 'Rookie';
+}
+
+export function evaluateDailyObjectives(
+  outcomes: FloorOutcome[]
+): DailyObjective[] {
+  const cleared = outcomes.filter((o) => o.cleared);
+  return [
+    {
+      id: 'no_wait',
+      label: 'Ghost Stepper (No Wait)',
+      achieved:
+        cleared.length > 0 &&
+        cleared.every((o) => (o.waitedTurns ?? 0) === 0),
+    },
+    {
+      id: 'vent_risk',
+      label: 'Vent Runner (Shortcut)',
+      achieved: cleared.some((o) => o.usedVent),
+    },
+    {
+      id: 'ruby_grab',
+      label: 'Ruby Hunter (Bonus)',
+      achieved: cleared.some((o) => o.gotBonus),
+    },
+  ];
 }

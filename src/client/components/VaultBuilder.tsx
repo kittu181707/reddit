@@ -201,9 +201,9 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
 
   return (
     <div className="w-full max-w-[380px] mx-auto px-3 py-3 flex flex-col gap-2.5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-[10px] font-mono tracking-widest text-[#D4A843] uppercase">
+          <p className="text-xs font-mono tracking-widest text-[#D4A843] uppercase">
             Vault Architect
           </p>
           <h2 className="text-base font-bold text-[#F5EBD6]">
@@ -223,7 +223,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
                 setTestState(createInitialPlayState(playableFloor));
               }
             }}
-            className={`px-2.5 py-1 rounded border text-xs font-mono cursor-pointer disabled:opacity-40 ${
+            className={`min-h-[40px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer disabled:opacity-40 ${
               testMode
                 ? 'border-[#2AA198] bg-[#2AA198]/20 text-[#2AA198] font-bold'
                 : 'border-[#D4A843]/50 bg-[#091828] text-[#D4A843]'
@@ -234,7 +234,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1 rounded border border-[#F5EBD6]/25 text-xs font-mono text-[#F5EBD6]/80 cursor-pointer"
+            className="min-h-[40px] px-2.5 py-1 rounded border border-[#F5EBD6]/25 text-xs font-mono text-[#F5EBD6]/85 cursor-pointer"
           >
             Back
           </button>
@@ -245,7 +245,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
       <div className="flex items-center gap-2">
         <label
           htmlFor="vault-title-select"
-          className="text-[11px] font-mono text-[#F5EBD6]/70"
+          className="text-xs font-mono text-[#F5EBD6]/75"
         >
           TITLE
         </label>
@@ -254,7 +254,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
           value={titlePreset}
           onChange={(e) => setTitlePreset(e.target.value)}
           disabled={testMode}
-          className="flex-1 bg-[#091828] border border-[#D4A843]/40 rounded px-2 py-1.5 text-xs text-[#F5EBD6] disabled:opacity-60"
+          className="flex-1 min-h-[40px] bg-[#091828] border border-[#D4A843]/40 rounded px-2 py-1.5 text-xs text-[#F5EBD6] disabled:opacity-60"
         >
           {PRESET_VAULT_TITLES.map((t) => (
             <option key={t} value={t}>
@@ -267,7 +267,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
       {/* Counter Badges + Brushes OR Test Play HUD */}
       {!testMode ? (
         <>
-          <div className="flex items-center justify-between text-[11px] font-mono text-[#F5EBD6]/75 bg-[#091828]/80 border border-[#F5EBD6]/15 rounded px-2.5 py-1">
+          <div className="flex items-center justify-between text-xs font-mono text-[#F5EBD6]/80 bg-[#091828]/80 border border-[#F5EBD6]/15 rounded px-2.5 py-1.5">
             <span>
               Walls <strong className="text-[#F5EBD6]">{walls.length}/10</strong>
             </span>
@@ -294,10 +294,10 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
                 key={b}
                 type="button"
                 onClick={() => setBrush(b)}
-                className={`py-1.5 rounded text-[11px] font-mono cursor-pointer border ${
+                className={`min-h-[40px] py-1.5 rounded text-xs font-mono cursor-pointer border ${
                   brush === b
                     ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                    : 'border-[#F5EBD6]/20 bg-[#091828] text-[#F5EBD6]/75'
+                    : 'border-[#F5EBD6]/20 bg-[#091828] text-[#F5EBD6]/80'
                 }`}
               >
                 {label}
@@ -316,10 +316,10 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
             <button
               type="button"
               onClick={() => setTestShowGhost((g) => !g)}
-              className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
+              className={`min-h-[36px] px-2 py-0.5 rounded text-xs border cursor-pointer ${
                 testShowGhost
                   ? 'border-[#D4A843] text-[#D4A843]'
-                  : 'border-[#F5EBD6]/20 text-[#F5EBD6]/60'
+                  : 'border-[#F5EBD6]/20 text-[#F5EBD6]/70'
               }`}
             >
               GHOST
@@ -327,7 +327,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
             <button
               type="button"
               onClick={() => setTestState(createInitialPlayState(playableFloor))}
-              className="px-2 py-0.5 rounded border border-[#F5EBD6]/25 text-[10px] cursor-pointer"
+              className="min-h-[36px] px-2 py-0.5 rounded border border-[#F5EBD6]/25 text-xs cursor-pointer"
             >
               ↺ Reset
             </button>
@@ -338,6 +338,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
       <VaultBoard
         floor={playableFloor}
         playerPos={testMode && testState ? testState.pos : playableFloor.start}
+        {...(testMode && testState ? { playerRoute: testState.route, caughtBy: testState.caughtBy } : {})}
         turn={testMode && testState ? testState.turn : 0}
         hasLoot={testMode && testState ? testState.hasLoot : false}
         hasBonus={testMode && testState ? testState.hasBonus : false}
@@ -401,7 +402,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
           setBusy(false);
           setStatusMsg(res.message);
         }}
-        className="w-full py-2.5 rounded-md bg-[#D4A843] hover:bg-[#E2B957] disabled:opacity-45 text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
+        className="w-full min-h-[44px] py-2.5 rounded-md bg-[#D4A843] hover:bg-[#E2B957] disabled:opacity-45 text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
       >
         {busy ? 'Publishing...' : 'Publish to Raid Queue'}
       </button>

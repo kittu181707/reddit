@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SubscribeResponse } from '../../shared/api';
 import { generateDailyHeist } from '../../shared/daily';
-import { formatRouteGlyph } from '../../shared/engine';
+import { evaluateDailyObjectives, formatRouteGlyph } from '../../shared/engine';
 import type {
   DailyHeist,
   DayStats,
   FloorOutcome,
   Grade,
   Point,
+  RankTitle,
   TrapPieceKind,
+  TrapReport,
 } from '../../shared/types';
 import { sound } from '../audio';
 import { VaultBoard } from './VaultBoard';
@@ -19,11 +21,14 @@ type EndDossierProps = {
   outcomes: FloorOutcome[];
   grade: Grade;
   score: number;
-  beatPct: number;
+  beatPct: number | null;
   streak: number;
+  rank: RankTitle;
+  cumulativeClears: number;
   escaped: boolean;
   stats: DayStats;
   plantedTomorrow: boolean;
+  yourTrapReport: TrapReport | null;
   onReplay: () => void;
   onOpenRaidQueue: () => void;
   onOpenBuilder: () => void;
@@ -47,9 +52,12 @@ export const EndDossier = ({
   score,
   beatPct,
   streak,
+  rank,
+  cumulativeClears,
   escaped,
   stats,
   plantedTomorrow,
+  yourTrapReport,
   onReplay,
   onOpenRaidQueue,
   onOpenBuilder,
@@ -62,6 +70,13 @@ export const EndDossier = ({
     [tomorrowDayKey]
   );
 
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [animatedScore, setAnimatedScore] = useState(() =>
+    score <= 0 || prefersReduced ? score : 0
+  );
+  const displayScore = score <= 0 || prefersReduced ? score : animatedScore;
   const [plantingOpen, setPlantingOpen] = useState(false);
   const [plantFloorIdx, setPlantFloorIdx] = useState<2 | 3>(2);
   const [selectedSlot, setSelectedSlot] = useState<Point | null>(
@@ -83,10 +98,33 @@ export const EndDossier = ({
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFloorIdx, setPreviewFloorIdx] = useState<0 | 1 | 2>(() => {
-    const lastIdx = outcomes.length > 0 ? outcomes[outcomes.length - 1]!.floorIndex - 1 : 0;
-    return (lastIdx === 0 || lastIdx === 1 || lastIdx === 2 ? lastIdx : 0) as 0 | 1 | 2;
+    const lastIdx =
+      outcomes.length > 0 ? outcomes[outcomes.length - 1]!.floorIndex - 1 : 0;
+    return (lastIdx === 0 || lastIdx === 1 || lastIdx === 2 ? lastIdx : 0) as
+      | 0
+      | 1
+      | 2;
   });
   const [previewGhost, setPreviewGhost] = useState(true);
+
+  useEffect(() => {
+    sound.playStamp(grade);
+    if (score <= 0 || prefersReduced) {
+      return;
+    }
+    let frameId = 0;
+    const start = performance.now();
+    const duration = 420;
+    const tick = (now: number) => {
+      const pct = Math.min(1, (now - start) / duration);
+      setAnimatedScore(Math.round(score * pct));
+      if (pct < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [score, grade, prefersReduced]);
 
   const isEscaped =
     escaped && outcomes.length > 0 && outcomes[outcomes.length - 1]!.cleared;
@@ -95,8 +133,15 @@ export const EndDossier = ({
   const totalMoves = clearedFloors.reduce((s, o) => s + o.moves, 0);
   const totalPar = clearedFloors.reduce((s, o) => s + o.par, 0);
   const totalHeat = clearedFloors.reduce((s, o) => s + o.heatAdded, 0);
-  const ventPct = Math.round(
-    (stats.ventUsers / Math.max(1, stats.totalRuns)) * 100
+
+  const hasEnoughCrowdData = stats.totalRuns >= 5;
+  const ventPct = hasEnoughCrowdData
+    ? Math.round((stats.ventUsers / stats.totalRuns) * 100)
+    : null;
+
+  const objectives = useMemo(
+    () => evaluateDailyObjectives(outcomes),
+    [outcomes]
   );
   const glyph = formatRouteGlyph(heist.caseNumber, outcomes, grade);
 
@@ -118,10 +163,10 @@ export const EndDossier = ({
   return (
     <div className="w-full max-w-[380px] mx-auto px-3 py-3 flex flex-col gap-3">
       {/* Main Dossier Card */}
-      <div className="rounded-lg border-2 border-[#D4A843]/75 bg-[#0D2034] p-4 shadow-xl">
-        <div className="flex items-start justify-between border-b border-[#F5EBD6]/15 pb-3">
-          <div>
-            <p className="text-[11px] font-mono tracking-widest text-[#D4A843]">
+      <div className="rounded-lg border-2 border-[#D4A843]/75 bg-[#0D2034] p-3.5 shadow-xl">
+        <div className="flex items-start justify-between gap-2 border-b border-[#F5EBD6]/15 pb-3">
+          <div className="min-w-0">
+            <p className="text-xs font-mono tracking-wider text-[#D4A843] truncate">
               CASE #{String(heist.caseNumber).padStart(3, '0')} · {heist.codename}
             </p>
             <h2
@@ -131,10 +176,23 @@ export const EndDossier = ({
             >
               {isEscaped ? 'ESCAPED' : 'CAUGHT'}
             </h2>
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs font-mono text-[#F5EBD6]/75">
+              <span className="text-[#D4A843] font-semibold">
+                {rank} ({cumulativeClears} clears)
+              </span>
+              {streak > 0 && (
+                <span className="text-[#FB923C] font-semibold">
+                  🔥 {streak}d streak
+                </span>
+              )}
+            </div>
           </div>
-          <div className="flex flex-col items-center justify-center w-12 h-12 rounded-md border-2 border-[#D4A843] bg-[#091828]">
-            <span className="text-[9px] font-mono text-[#F5EBD6]/60">GRADE</span>
-            <span className="text-xl font-black text-[#D4A843] leading-none">
+
+          <div className="animate-stamp-slam flex flex-col items-center justify-center w-14 h-14 shrink-0 rounded-md border-2 border-[#D4A843] bg-[#091828] shadow-md">
+            <span className="text-[10px] font-mono text-[#F5EBD6]/70">
+              GRADE
+            </span>
+            <span className="text-2xl font-black text-[#D4A843] leading-none">
               {grade}
             </span>
           </div>
@@ -143,11 +201,13 @@ export const EndDossier = ({
         {/* Stats Grid */}
         <div className="grid grid-cols-4 gap-2 my-3 text-center">
           <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[10px] font-mono text-[#F5EBD6]/60">SCORE</div>
-            <div className="text-sm font-bold text-[#F5EBD6]">{score}</div>
+            <div className="text-xs font-mono text-[#F5EBD6]/65">SCORE</div>
+            <div className="text-sm font-bold text-[#F5EBD6]">
+              {displayScore}
+            </div>
           </div>
           <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[10px] font-mono text-[#F5EBD6]/60">MOVES</div>
+            <div className="text-xs font-mono text-[#F5EBD6]/65">MOVES</div>
             <div className="text-sm font-bold text-[#F5EBD6]">
               {clearedFloors.length > 0
                 ? `${totalMoves}/${totalPar}`
@@ -155,53 +215,85 @@ export const EndDossier = ({
             </div>
           </div>
           <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[10px] font-mono text-[#F5EBD6]/60">HEAT</div>
+            <div className="text-xs font-mono text-[#F5EBD6]/65">HEAT</div>
             <div className="text-sm font-bold text-[#E85D3F]">{totalHeat}</div>
           </div>
           <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[10px] font-mono text-[#F5EBD6]/60">STREAK</div>
+            <div className="text-xs font-mono text-[#F5EBD6]/65">STREAK</div>
             <div className="text-sm font-bold text-[#2AA198]">{streak}d</div>
           </div>
         </div>
 
-        {/* Crowd Telemetry */}
-        <div className="rounded bg-[#091828]/60 border border-[#F5EBD6]/10 px-3 py-2 text-xs text-[#F5EBD6]/85 space-y-1">
-          {isEscaped ? (
-            <div>
-              Your route beat{' '}
-              <span className="font-bold text-[#D4A843]">{beatPct}%</span> of
-              thieves today.
+        {/* 3 Daily Objective Stamps (Dossier Only) */}
+        <div className="grid grid-cols-3 gap-1.5 mb-3">
+          {objectives.map((obj) => (
+            <div
+              key={obj.id}
+              className={`rounded border px-2 py-1.5 text-center text-xs font-mono leading-tight ${
+                obj.achieved
+                  ? 'border-[#4ADE80]/60 bg-[#133224] text-[#4ADE80] font-semibold'
+                  : 'border-[#F5EBD6]/15 bg-[#091828]/60 text-[#F5EBD6]/55'
+              }`}
+            >
+              <div>{obj.achieved ? '✓ STAMP' : '○'}</div>
+              <div className="mt-0.5 text-[11px]">{obj.label.split(' (')[0]}</div>
             </div>
+          ))}
+        </div>
+
+        {/* Real Crowd Telemetry (No Fake Counts) */}
+        <div className="rounded bg-[#091828]/60 border border-[#F5EBD6]/10 px-3 py-2 text-xs text-[#F5EBD6]/90 space-y-1">
+          {hasEnoughCrowdData ? (
+            <>
+              {isEscaped && beatPct !== null ? (
+                <div>
+                  Your score beat{' '}
+                  <span className="font-bold text-[#D4A843]">{beatPct}%</span>{' '}
+                  of thieves today.
+                </div>
+              ) : !isEscaped ? (
+                <div>
+                  Apprehended on{' '}
+                  <span className="font-bold text-[#E85D3F]">
+                    Floor {caughtOutcome?.floorIndex ?? 1}
+                  </span>{' '}
+                  — retry the vault or inspect the Ghost route.
+                </div>
+              ) : null}
+              <div className="text-xs font-mono text-[#F5EBD6]/70">
+                {stats.topHotspot
+                  ? `${stats.topHotspotPct}% tripped at (${stats.topHotspot.x + 1}, ${stats.topHotspot.y + 1}) · `
+                  : ''}
+                {ventPct !== null ? `${ventPct}% took a vent · ` : ''}
+                {stats.totalClears}/{stats.totalRuns} escapes
+              </div>
+            </>
           ) : (
             <div>
-              Apprehended on{' '}
-              <span className="font-bold text-[#E85D3F]">
-                Floor {caughtOutcome?.floorIndex ?? 1}
-              </span>{' '}
-              — retry the vault or study the Ghost route.
+              You’re one of the first thieves on today’s case ({stats.totalRuns}{' '}
+              {stats.totalRuns === 1 ? 'run' : 'runs'} logged).
             </div>
           )}
-          <div className="text-[11px] font-mono text-[#F5EBD6]/65">
-            {stats.topHotspot
-              ? `${stats.topHotspotPct}% tripped at (${stats.topHotspot.x + 1}, ${stats.topHotspot.y + 1}) · `
-              : ''}
-            {ventPct}% took a vent · {stats.totalClears}/{stats.totalRuns}{' '}
-            escapes
-            {stats.isSeededBaseline ? ' (includes house baseline)' : ''}
-          </div>
+
+          {yourTrapReport && (
+            <div className="text-xs font-mono text-[#2AA198] pt-0.5">
+              Your Floor {yourTrapReport.floorIndex} trap caught{' '}
+              {yourTrapReport.catches}/{yourTrapReport.attempts} thieves!
+            </div>
+          )}
         </div>
 
         {/* Route Glyph */}
-        <div className="mt-3 rounded bg-[#091828] px-2.5 py-2 font-mono text-[11px] text-[#2AA198] border border-[#2AA198]/30 break-all">
+        <div className="mt-3 rounded bg-[#091828] px-2.5 py-2 font-mono text-xs text-[#2AA198] border border-[#2AA198]/30 break-all">
           {glyph}
         </div>
 
-        {/* Primary & Secondary Actions */}
+        {/* Primary & Secondary Actions (min-h 44px touch targets) */}
         <div className="mt-3 flex flex-col gap-2">
           <button
             type="button"
             onClick={onOpenRaidQueue}
-            className="w-full py-2.5 rounded-md bg-[#D4A843] hover:bg-[#E2B957] text-[#091828] font-bold text-xs tracking-wider uppercase cursor-pointer transition"
+            className="w-full min-h-[44px] py-2.5 rounded-md bg-[#D4A843] hover:bg-[#E2B957] text-[#091828] font-bold text-xs tracking-wider uppercase cursor-pointer transition"
           >
             Raid 3 Curated Vaults
           </button>
@@ -213,9 +305,9 @@ export const EndDossier = ({
                 setPlantingOpen((v) => !v);
                 setPreviewOpen(false);
               }}
-              className="py-2 rounded-md border border-[#2AA198]/70 bg-[#2AA198]/15 hover:bg-[#2AA198]/25 text-[#2AA198] font-semibold text-xs cursor-pointer transition"
+              className="min-h-[44px] py-2 px-2 rounded-md border border-[#2AA198]/70 bg-[#2AA198]/15 hover:bg-[#2AA198]/25 text-[#2AA198] font-semibold text-xs cursor-pointer transition"
             >
-              {plantedTomorrow ? 'Update Trap' : 'Plant Tomorrow Trap'}
+              {plantedTomorrow ? 'Update Trap' : 'Plant Trap'}
             </button>
             <button
               type="button"
@@ -223,16 +315,19 @@ export const EndDossier = ({
               onClick={async () => {
                 setShareStatus('pending');
                 setShareMsg(null);
+                const achievedTags = objectives
+                  .filter((o) => o.achieved)
+                  .map((o) => o.label.split(' (')[0]);
                 const note = !isEscaped
                   ? `Caught on Floor ${caughtOutcome?.floorIndex ?? 1}.`
-                  : outcomes.some((o) => o.usedVent)
-                    ? 'Took the risky vent shortcut.'
+                  : achievedTags.length > 0
+                    ? `Stamps: ${achievedTags.join(', ')}.`
                     : 'Zero-vent clean run.';
                 const res = await onShareRoute(glyph, note);
                 setShareStatus(res.ok ? 'shared' : 'error');
                 setShareMsg(res.message);
               }}
-              className="py-2 rounded-md border border-[#F5EBD6]/35 bg-[#091828] hover:bg-[#17324D] disabled:opacity-55 text-[#F5EBD6] font-semibold text-xs cursor-pointer transition"
+              className="min-h-[44px] py-2 px-2 rounded-md border border-[#F5EBD6]/35 bg-[#091828] hover:bg-[#17324D] disabled:opacity-55 text-[#F5EBD6] font-semibold text-xs cursor-pointer transition"
             >
               {shareStatus === 'pending'
                 ? 'Sharing...'
@@ -246,7 +341,7 @@ export const EndDossier = ({
 
           {shareMsg && (
             <p
-              className={`text-[11px] font-mono text-center ${
+              className={`text-xs font-mono text-center ${
                 shareStatus === 'error' ? 'text-[#E85D3F]' : 'text-[#4ADE80]'
               }`}
             >
@@ -262,9 +357,9 @@ export const EndDossier = ({
                 setPreviewOpen((v) => !v);
                 setPlantingOpen(false);
               }}
-              className="py-1.5 rounded border border-[#D4A843]/45 bg-[#091828] hover:bg-[#17324D] text-[#D4A843] text-[11px] font-mono cursor-pointer transition"
+              className="min-h-[44px] py-2 px-2 rounded border border-[#D4A843]/45 bg-[#091828] hover:bg-[#17324D] text-[#D4A843] text-xs font-mono cursor-pointer transition"
             >
-              {previewOpen ? 'Hide Floor Ghost' : 'Inspect Ghost Route'}
+              {previewOpen ? 'Hide Ghost' : 'Inspect Ghost'}
             </button>
             <button
               type="button"
@@ -276,10 +371,10 @@ export const EndDossier = ({
                 setSubStatus(res.ok ? 'subscribed' : 'error');
                 setSubMsg(res.message);
               }}
-              className="py-1.5 rounded border border-[#F5EBD6]/25 bg-[#091828] hover:bg-[#17324D] disabled:opacity-65 text-[#F5EBD6]/85 text-[11px] font-mono cursor-pointer transition"
+              className="min-h-[44px] py-2 px-2 rounded border border-[#F5EBD6]/25 bg-[#091828] hover:bg-[#17324D] disabled:opacity-65 text-[#F5EBD6]/90 text-xs font-mono cursor-pointer transition"
             >
               {subStatus === 'pending'
-                ? 'Subscribing...'
+                ? 'Joining...'
                 : subStatus === 'subscribed'
                   ? 'Subscribed ✓'
                   : 'Subscribe Daily'}
@@ -288,7 +383,7 @@ export const EndDossier = ({
 
           {subMsg && (
             <p
-              className={`text-[11px] font-mono text-center ${
+              className={`text-xs font-mono text-center ${
                 subStatus === 'error' ? 'text-[#E85D3F]' : 'text-[#2AA198]'
               }`}
             >
@@ -296,22 +391,21 @@ export const EndDossier = ({
             </p>
           )}
 
-          <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-[#F5EBD6]/65">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-mono text-[#F5EBD6]/75">
             <button
               type="button"
               onClick={onOpenBuilder}
-              className="underline hover:text-[#D4A843] cursor-pointer"
+              className="min-h-[44px] underline hover:text-[#D4A843] cursor-pointer"
             >
-              Build a 6×6 Vault
+              Build 6×6 Vault
             </button>
             <button
               type="button"
               onClick={onReplay}
-              className="underline hover:text-[#F5EBD6] cursor-pointer"
+              className="min-h-[44px] underline hover:text-[#F5EBD6] cursor-pointer"
             >
               Replay Today
             </button>
-            <span>New vault 14:00 UTC</span>
           </div>
         </div>
       </div>
@@ -320,16 +414,16 @@ export const EndDossier = ({
       {previewOpen && (
         <div className="rounded-lg border border-[#D4A843]/60 bg-[#0D2034] p-3 space-y-2.5">
           <div className="flex items-center justify-between">
-            <div className="flex gap-1">
+            <div className="flex gap-1.5">
               {([0, 1, 2] as const).map((idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => setPreviewFloorIdx(idx)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+                  className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono cursor-pointer ${
                     previewFloorIdx === idx
                       ? 'bg-[#D4A843] text-[#091828] font-bold'
-                      : 'bg-[#091828] text-[#F5EBD6]/70'
+                      : 'bg-[#091828] text-[#F5EBD6]/75'
                   }`}
                 >
                   F{idx + 1}
@@ -339,16 +433,16 @@ export const EndDossier = ({
             <button
               type="button"
               onClick={() => setPreviewGhost((g) => !g)}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono border cursor-pointer ${
+              className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono border cursor-pointer ${
                 previewGhost
                   ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                  : 'border-[#F5EBD6]/25 bg-[#091828] text-[#F5EBD6]/70'
+                  : 'border-[#F5EBD6]/25 bg-[#091828] text-[#F5EBD6]/75'
               }`}
             >
               GHOST {previewGhost ? 'ON' : 'OFF'}
             </button>
           </div>
-          <div className="text-[11px] font-mono text-[#F5EBD6]/75 flex items-center justify-between">
+          <div className="text-xs font-mono text-[#F5EBD6]/80 flex items-center justify-between">
             <span>{previewFloor.title}</span>
             <span>Par {previewFloor.par}</span>
           </div>
@@ -369,11 +463,11 @@ export const EndDossier = ({
       {/* Inline 20-Second Trap Planter (Previewing Tomorrow's Vault) */}
       {plantingOpen && (
         <div className="rounded-lg border border-[#2AA198]/60 bg-[#0D2034] p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold tracking-wider uppercase text-[#2AA198]">
-              Plant Trap · {tomorrowDayKey}
+              Trap · {tomorrowDayKey}
             </span>
-            <div className="flex gap-1">
+            <div className="flex gap-1.5">
               {([2, 3] as const).map((idx) => (
                 <button
                   key={idx}
@@ -385,10 +479,10 @@ export const EndDossier = ({
                     );
                     setPlantMsg(null);
                   }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+                  className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono cursor-pointer ${
                     plantFloorIdx === idx
                       ? 'bg-[#2AA198] text-[#091828] font-bold'
-                      : 'bg-[#091828] text-[#F5EBD6]/70'
+                      : 'bg-[#091828] text-[#F5EBD6]/75'
                   }`}
                 >
                   Floor {idx}
@@ -397,7 +491,7 @@ export const EndDossier = ({
             </div>
           </div>
 
-          <p className="text-[11px] text-[#F5EBD6]/75">
+          <p className="text-xs text-[#F5EBD6]/80">
             Tap a teal slot on tomorrow’s blueprint, choose a trap, and our
             solver verifies the vault stays fair.
           </p>
@@ -425,7 +519,7 @@ export const EndDossier = ({
           />
 
           {plantTargetFloor.plantSlots.length === 0 && (
-            <p className="text-[11px] font-mono text-[#E85D3F] text-center">
+            <p className="text-xs font-mono text-[#E85D3F] text-center">
               No open slots on Floor {plantFloorIdx} tomorrow — try the other
               floor.
             </p>
@@ -434,8 +528,8 @@ export const EndDossier = ({
           <div className="grid grid-cols-3 gap-1.5">
             {(
               [
-                ['laser_even', 'Laser (Even)'],
-                ['laser_odd', 'Laser (Odd)'],
+                ['laser_even', 'Laser Even'],
+                ['laser_odd', 'Laser Odd'],
                 ['sentry_spin', 'Spin Sentry'],
               ] as const
             ).map(([k, label]) => (
@@ -443,10 +537,10 @@ export const EndDossier = ({
                 key={k}
                 type="button"
                 onClick={() => setPiece(k)}
-                className={`py-1.5 rounded text-[11px] font-mono cursor-pointer border ${
+                className={`min-h-[40px] py-1.5 rounded text-xs font-mono cursor-pointer border ${
                   piece === k
                     ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                    : 'border-[#F5EBD6]/20 bg-[#091828] text-[#F5EBD6]/75'
+                    : 'border-[#F5EBD6]/20 bg-[#091828] text-[#F5EBD6]/80'
                 }`}
               >
                 {label}
@@ -458,13 +552,13 @@ export const EndDossier = ({
             type="button"
             disabled={busy || !selectedSlot}
             onClick={handlePlantSubmit}
-            className="w-full py-2 rounded bg-[#2AA198] hover:bg-[#35B8AE] disabled:opacity-50 text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
+            className="w-full min-h-[44px] py-2 rounded bg-[#2AA198] hover:bg-[#35B8AE] disabled:opacity-50 text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
           >
             {busy ? 'Verifying with Solver...' : 'Arm Trap for Tomorrow'}
           </button>
 
           {plantMsg && (
-            <p className="text-[11px] font-mono text-[#D4A843] text-center">
+            <p className="text-xs font-mono text-[#D4A843] text-center">
               {plantMsg}
             </p>
           )}

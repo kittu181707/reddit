@@ -4,9 +4,13 @@ import type {
   FloorConfig,
   FloorOutcome,
   Grade,
+  HintKind,
+  HintsSeen,
   Point,
   RaidVault,
+  RankTitle,
   TrapPieceKind,
+  TrapReport,
 } from './types';
 
 export type InitResponse = {
@@ -18,7 +22,12 @@ export type InitResponse = {
   stats: DayStats;
   raidQueue: RaidVault[];
   streak: number;
+  cumulativeClears: number;
+  rank: RankTitle;
+  hintsSeen: HintsSeen;
   plantedTomorrow: boolean;
+  yourTrapReport: TrapReport | null;
+  deadliestYesterdayTrap: TrapReport | null;
 };
 
 export type CompleteRunRequest = {
@@ -31,9 +40,20 @@ export type CompleteRunResponse = {
   stats: DayStats;
   grade: Grade;
   score: number;
-  beatPct: number;
+  beatPct: number | null;
   streak: number;
+  cumulativeClears: number;
+  rank: RankTitle;
   escaped: boolean;
+};
+
+export type HintSeenRequest = {
+  hint: HintKind;
+};
+
+export type HintSeenResponse = {
+  ok: boolean;
+  hintsSeen: HintsSeen;
 };
 
 export type PlantTrapRequest = {

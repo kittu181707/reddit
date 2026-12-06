@@ -3,6 +3,7 @@ import { context, reddit, redis } from '@devvit/web/server';
 import type {
   CompleteRunResponse,
   CreateVaultResponse,
+  HintSeenResponse,
   InitResponse,
   PlantTrapResponse,
   ShareRouteResponse,
@@ -12,22 +13,24 @@ import {
   buildHouseRaidVaults,
   generateDailyHeist,
   getUtcDayKey,
-  hashString,
   isValidTrapPiece,
   nextUtcDayKey,
   prevUtcDayKey,
   validateCustomVault,
   validatePlantedTrapOnFloor,
 } from '../../shared/daily';
-import { computeHeistScore } from '../../shared/engine';
+import { computeHeistScore, getRankForClears } from '../../shared/engine';
 import { PRESET_VAULT_TITLES } from '../../shared/motifs';
 import type {
   DayStats,
   FloorConfig,
   FloorOutcome,
+  HintKind,
+  HintsSeen,
   PlantedTrap,
   Point,
   RaidVault,
+  TrapReport,
 } from '../../shared/types';
 
 export type ApiContext = {
@@ -66,21 +69,92 @@ const defaultApiDeps: ApiDeps = {
   redis,
 };
 
-function defaultSeededStats(dayKey: string): DayStats {
-  const h = hashString(dayKey);
-  const hx = 1 + (h % 4);
-  const hy = 1 + ((h >>> 3) % 4);
+function emptyStats(dayKey: string): DayStats {
   return {
     dayKey,
-    totalRuns: 24,
-    totalClears: 15,
-    floor1Clears: 21,
-    ventUsers: 9,
-    bonusCollectors: 7,
-    avgMoves: 19,
-    topHotspot: { x: hx, y: hy },
-    topHotspotPct: 36,
-    isSeededBaseline: true,
+    totalRuns: 0,
+    totalClears: 0,
+    floor1Clears: 0,
+    ventUsers: 0,
+    bonusCollectors: 0,
+    avgMoves: 0,
+    topHotspot: null,
+    topHotspotPct: 0,
+  };
+}
+
+const DEFAULT_HINTS_SEEN: HintsSeen = {
+  cone: false,
+  laser: false,
+  vent: false,
+};
+
+function isHintKind(val: unknown): val is HintKind {
+  return val === 'cone' || val === 'laser' || val === 'vent';
+}
+
+function parseHintsSeen(raw: string | undefined | null): HintsSeen {
+  if (!raw) return { ...DEFAULT_HINTS_SEEN };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return { ...DEFAULT_HINTS_SEEN };
+    return {
+      cone: parsed.cone === true,
+      laser: parsed.laser === true,
+      vent: parsed.vent === true,
+    };
+  } catch {
+    return { ...DEFAULT_HINTS_SEEN };
+  }
+}
+
+function parseScoreList(raw: string | undefined | null): number[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+function findDeadliestTrap(traps: PlantedTrap[]): TrapReport | null {
+  let best: PlantedTrap | null = null;
+  for (const t of traps) {
+    if (t.attempts <= 0 || t.catches <= 0) continue;
+    if (
+      !best ||
+      t.catches > best.catches ||
+      (t.catches === best.catches &&
+        t.catches / t.attempts > best.catches / best.attempts)
+    ) {
+      best = t;
+    }
+  }
+  if (!best) return null;
+  return {
+    floorIndex: best.floorIndex,
+    author: best.author,
+    catches: best.catches,
+    attempts: best.attempts,
+  };
+}
+
+function findAuthorTrapReport(
+  traps: PlantedTrap[],
+  username: string
+): TrapReport | null {
+  if (!username || username === 'Thief') return null;
+  const mine = traps.find((t) => t.author === username && t.attempts > 0);
+  if (!mine) return null;
+  return {
+    floorIndex: mine.floorIndex,
+    author: mine.author,
+    catches: mine.catches,
+    attempts: mine.attempts,
   };
 }
 
@@ -127,6 +201,7 @@ function parseFloorOutcome(raw: unknown): FloorOutcome | null {
     gotBonus,
     heatAdded,
     usedVent,
+    waitedTurns,
     caughtAt,
   } = raw;
 
@@ -135,6 +210,15 @@ function parseFloorOutcome(raw: unknown): FloorOutcome | null {
     typeof cleared !== 'boolean' ||
     typeof gotBonus !== 'boolean' ||
     typeof usedVent !== 'boolean'
+  ) {
+    return null;
+  }
+  if (
+    waitedTurns !== undefined &&
+    (typeof waitedTurns !== 'number' ||
+      !Number.isInteger(waitedTurns) ||
+      waitedTurns < 0 ||
+      waitedTurns > 200)
   ) {
     return null;
   }
@@ -184,6 +268,7 @@ function parseFloorOutcome(raw: unknown): FloorOutcome | null {
     gotBonus,
     heatAdded,
     usedVent,
+    ...(waitedTurns !== undefined ? { waitedTurns } : {}),
     caughtAt: parsedCaughtAt,
     route: [],
   };
@@ -290,14 +375,14 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
 
   async function loadStats(dayKey: string): Promise<DayStats> {
     const raw = await deps.redis.get(`vaultline:stats:${dayKey}`);
-    if (!raw) return defaultSeededStats(dayKey);
+    if (!raw) return emptyStats(dayKey);
     try {
       const parsed: unknown = JSON.parse(raw);
       if (isDayStats(parsed)) return parsed;
     } catch {
-      // fallback to seeded baseline
+      // fallback to empty stats
     }
-    return defaultSeededStats(dayKey);
+    return emptyStats(dayKey);
   }
 
   async function loadPlantedTraps(dayKey: string): Promise<PlantedTrap[]> {
@@ -344,23 +429,46 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
     ]);
 
     const dayKey = postDayKey ?? getUtcDayKey();
+    const yesterdayKey = prevUtcDayKey(dayKey);
     const tomorrowKey = nextUtcDayKey(getUtcDayKey());
 
-    const [traps, stats, raidQueue, streakRaw, plantedTomorrowRaw] =
-      await Promise.all([
-        loadPlantedTraps(dayKey),
-        loadStats(dayKey),
-        loadRaidQueue(),
-        userKey
-          ? deps.redis.get(`vaultline:streak:${userKey}`)
-          : Promise.resolve(null),
-        userKey
-          ? deps.redis.get(`vaultline:planted:${tomorrowKey}:${userKey}`)
-          : Promise.resolve(null),
-      ]);
+    const [
+      traps,
+      prevTraps,
+      stats,
+      raidQueue,
+      streakRaw,
+      clearsRaw,
+      hintsRaw,
+      plantedTomorrowRaw,
+    ] = await Promise.all([
+      loadPlantedTraps(dayKey),
+      loadPlantedTraps(yesterdayKey),
+      loadStats(dayKey),
+      loadRaidQueue(),
+      userKey
+        ? deps.redis.get(`vaultline:streak:${userKey}`)
+        : Promise.resolve(null),
+      userKey
+        ? deps.redis.get(`vaultline:clears:${userKey}`)
+        : Promise.resolve(null),
+      userKey
+        ? deps.redis.get(`vaultline:hints:${userKey}`)
+        : Promise.resolve(null),
+      userKey
+        ? deps.redis.get(`vaultline:planted:${tomorrowKey}:${userKey}`)
+        : Promise.resolve(null),
+    ]);
 
     const heist = generateDailyHeist(dayKey, traps);
     const streak = streakRaw ? parseInt(streakRaw, 10) || 0 : 0;
+    const cumulativeClears = clearsRaw ? parseInt(clearsRaw, 10) || 0 : 0;
+    const rank = getRankForClears(cumulativeClears);
+    const hintsSeen = parseHintsSeen(hintsRaw);
+    const yourTrapReport =
+      findAuthorTrapReport(traps, username) ??
+      findAuthorTrapReport(prevTraps, username);
+    const deadliestYesterdayTrap = findDeadliestTrap(prevTraps);
 
     return c.json<InitResponse>({
       type: 'init',
@@ -371,7 +479,12 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       stats,
       raidQueue,
       streak,
+      cumulativeClears,
+      rank,
+      hintsSeen,
       plantedTomorrow: Boolean(plantedTomorrowRaw),
+      yourTrapReport,
+      deadliestYesterdayTrap,
     });
   });
 
@@ -480,47 +593,70 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
           : stats.avgMoves,
       topHotspot,
       topHotspotPct,
-      isSeededBaseline: false,
     };
 
-    await deps.redis.set(`vaultline:stats:${dayKey}`, JSON.stringify(nextStats));
+    const scoresKey = `vaultline:scores:${dayKey}`;
+    const existingScores = parseScoreList(await deps.redis.get(scoresKey));
+    const beatPct: number | null =
+      nextRuns >= 5 && existingScores.length >= 4 && clearedCount > 0
+        ? Math.round(
+            (existingScores.filter((s) => s < score).length /
+              existingScores.length) *
+              100
+          )
+        : null;
+    const updatedScores = [...existingScores, score].slice(-500);
+
+    await Promise.all([
+      deps.redis.set(`vaultline:stats:${dayKey}`, JSON.stringify(nextStats)),
+      deps.redis.set(scoresKey, JSON.stringify(updatedScores)),
+    ]);
 
     let streak = 0;
+    let cumulativeClears = 0;
     if (userKey) {
-      const [streakRaw, lastDayKey] = await Promise.all([
-        deps.redis.get(`vaultline:streak:${userKey}`),
-        deps.redis.get(`vaultline:lastday:${userKey}`),
-      ]);
+      const [streakRaw, lastDayKey, clearsRaw, clearedTodayRaw] =
+        await Promise.all([
+          deps.redis.get(`vaultline:streak:${userKey}`),
+          deps.redis.get(`vaultline:lastday:${userKey}`),
+          deps.redis.get(`vaultline:clears:${userKey}`),
+          deps.redis.get(`vaultline:clearedDay:${dayKey}:${userKey}`),
+        ]);
       streak = parseInt(streakRaw ?? '0', 10) || 0;
+      cumulativeClears = parseInt(clearsRaw ?? '0', 10) || 0;
       if (clearedCount > 0) {
+        const writes: Promise<unknown>[] = [];
         const expectedPrev = prevUtcDayKey(dayKey);
         if (lastDayKey === expectedPrev) {
           streak += 1;
-          await Promise.all([
+          writes.push(
             deps.redis.set(`vaultline:streak:${userKey}`, String(streak)),
-            deps.redis.set(`vaultline:lastday:${userKey}`, dayKey),
-          ]);
+            deps.redis.set(`vaultline:lastday:${userKey}`, dayKey)
+          );
         } else if (!lastDayKey || dayKey > lastDayKey) {
           streak = 1;
-          await Promise.all([
+          writes.push(
             deps.redis.set(`vaultline:streak:${userKey}`, String(streak)),
-            deps.redis.set(`vaultline:lastday:${userKey}`, dayKey),
-          ]);
+            deps.redis.set(`vaultline:lastday:${userKey}`, dayKey)
+          );
         }
-        // If dayKey <= lastDayKey (duplicate or stale post), leave streak unchanged
+        if (!clearedTodayRaw) {
+          cumulativeClears += 1;
+          writes.push(
+            deps.redis.set(
+              `vaultline:clears:${userKey}`,
+              String(cumulativeClears)
+            ),
+            deps.redis.set(`vaultline:clearedDay:${dayKey}:${userKey}`, '1')
+          );
+        }
+        if (writes.length > 0) {
+          await Promise.all(writes);
+        }
       }
     }
 
-    const beatPct =
-      clearedCount === 0
-        ? 0
-        : grade === 'S'
-          ? 91
-          : grade === 'A'
-            ? 74
-            : grade === 'B'
-              ? 52
-              : 28;
+    const rank = getRankForClears(cumulativeClears);
 
     return c.json<CompleteRunResponse>({
       type: 'complete-run',
@@ -529,8 +665,30 @@ export function createApiRouter(deps: ApiDeps = defaultApiDeps): Hono {
       score,
       beatPct,
       streak,
+      cumulativeClears,
+      rank,
       escaped,
     });
+  });
+
+  router.post('/hint-seen', async (c) => {
+    const body = await readJsonObject(c);
+    if (!body || !isHintKind(body.hint)) {
+      return c.json<HintSeenResponse>(
+        { ok: false, hintsSeen: { ...DEFAULT_HINTS_SEEN } },
+        400
+      );
+    }
+    const { userKey } = await resolveUser();
+    const hintsKey = userKey ? `vaultline:hints:${userKey}` : null;
+    const current = hintsKey
+      ? parseHintsSeen(await deps.redis.get(hintsKey))
+      : { ...DEFAULT_HINTS_SEEN };
+    const updated: HintsSeen = { ...current, [body.hint]: true };
+    if (hintsKey) {
+      await deps.redis.set(hintsKey, JSON.stringify(updated));
+    }
+    return c.json<HintSeenResponse>({ ok: true, hintsSeen: updated });
   });
 
   router.post('/plant-trap', async (c) => {

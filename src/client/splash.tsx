@@ -19,7 +19,7 @@ export const Splash = () => {
         }
       })
       .catch(() => {
-        // render optimistic shell cleanly
+        // render clean shell without invented stats
       });
     return () => {
       active = false;
@@ -31,27 +31,49 @@ export const Splash = () => {
     : 'DAILY HEIST';
   const codename = data ? data.heist.codename : 'VAULTLINE';
   const modLabel = data ? data.heist.modifier.label : 'Blueprint Noir';
-  const clearText = data
-    ? `${data.stats.totalClears}/${data.stats.totalRuns} escaped today`
-    : 'Tap to infiltrate today’s vault';
+
+  const statusLine =
+    data && data.stats.totalRuns >= 5
+      ? `${data.stats.totalClears}/${data.stats.totalRuns} escaped today`
+      : 'Be one of the first thieves on today’s case';
 
   return (
-    <div className="blueprint-paper flex flex-col items-center justify-between min-h-screen w-full px-4 py-5 text-[#F5EBD6] select-none">
-      <div className="w-full max-w-sm flex items-center justify-between text-[11px] font-mono tracking-widest uppercase text-[#D4A843]">
-        <span className="border border-[#D4A843]/50 px-2 py-0.5 rounded-sm bg-[#091828]/80">
+    <div className="blueprint-paper flex flex-col items-center justify-between min-h-screen w-full px-4 py-4 text-[#F5EBD6] select-none">
+      <div className="w-full max-w-sm flex items-center justify-between gap-2 text-xs font-mono tracking-wider uppercase text-[#D4A843]">
+        <span className="border border-[#D4A843]/55 px-2.5 py-1 rounded-sm bg-[#091828]/85">
           {caseStr}
         </span>
-        <span className="text-[#F5EBD6]/85">{modLabel}</span>
+        <span className="text-[#F5EBD6]/90 truncate">{modLabel}</span>
       </div>
 
       <div className="flex flex-col items-center gap-3 my-2">
-        <div className="relative w-32 h-32 rounded-lg border-2 border-[#D4A843]/70 bg-[#091828]/90 p-2 shadow-lg">
+        <div className="relative w-36 h-36 rounded-lg border-2 border-[#D4A843]/75 bg-[#091828]/95 p-2 shadow-lg overflow-hidden">
           <svg
             viewBox="0 0 120 120"
             className="w-full h-full"
             role="img"
-            aria-label="Vaultline blueprint floor preview"
+            aria-label="Animated Vaultline blueprint floor preview"
           >
+            <defs>
+              <pattern
+                id="splash-cone-hatch"
+                width="6"
+                height="6"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="6"
+                  stroke="#E85D3F"
+                  strokeOpacity="0.65"
+                  strokeWidth="2"
+                />
+              </pattern>
+            </defs>
+
             {[20, 40, 60, 80, 100].map((v) => (
               <g key={v}>
                 <line
@@ -72,14 +94,18 @@ export const Splash = () => {
                 />
               </g>
             ))}
-            <polygon
-              points="60,55 100,43 100,77 60,65"
-              fill="#E85D3F"
-              fillOpacity="0.28"
-              stroke="#E85D3F"
-              strokeOpacity="0.6"
-              strokeWidth="1"
-            />
+
+            {/* Sweeping guard vision cone */}
+            <g className="animate-splash-cone">
+              <polygon
+                points="60,55 104,41 104,79 60,65"
+                fill="url(#splash-cone-hatch)"
+                stroke="#E85D3F"
+                strokeOpacity="0.7"
+                strokeWidth="1.2"
+              />
+            </g>
+
             <line
               x1="41"
               y1="20"
@@ -89,8 +115,16 @@ export const Splash = () => {
               strokeWidth="2.5"
               strokeDasharray="4 2.5"
             />
-            <circle cx="60" cy="60" r="6.5" fill="#E85D3F" stroke="#F5EBD6" strokeWidth="1.5" />
+            <circle
+              cx="60"
+              cy="60"
+              r="6.5"
+              fill="#E85D3F"
+              stroke="#F5EBD6"
+              strokeWidth="1.5"
+            />
             <circle cx="63.5" cy="60" r="2" fill="#091828" />
+
             <rect
               x="22"
               y="42"
@@ -101,13 +135,33 @@ export const Splash = () => {
               stroke="#F5EBD6"
               strokeOpacity="0.55"
             />
+
+            {/* Route path */}
+            <path
+              d="M20 100 L20 20 L60 20 L60 32"
+              fill="none"
+              stroke="#2AA198"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+            />
+
+            {/* Glinting Diamond & Bonus Ruby */}
             <polygon
               points="60,24 68,32 60,40 52,32"
               fill="#67E8F9"
               stroke="#F5EBD6"
               strokeWidth="1.5"
+              className="animate-glint"
             />
-            <circle cx="20" cy="100" r="7" fill="#F5EBD6" />
+            <polygon
+              points="96,86 102,91 100,98 92,98 90,91"
+              fill="#FB7185"
+              stroke="#F5EBD6"
+              strokeWidth="1.2"
+              className="animate-glint"
+            />
+
+            {/* Exit ring */}
             <circle
               cx="100"
               cy="20"
@@ -116,13 +170,19 @@ export const Splash = () => {
               stroke="#D4A843"
               strokeWidth="2.5"
             />
-            <path
-              d="M20 100 L20 20 L60 20 L60 32"
-              fill="none"
-              stroke="#2AA198"
-              strokeWidth="2"
-              strokeDasharray="4 3"
-            />
+
+            {/* Animated Thief */}
+            <g className="animate-splash-thief">
+              <circle
+                cx="20"
+                cy="100"
+                r="7"
+                fill="#F5EBD6"
+                stroke="#091828"
+                strokeWidth="1.5"
+              />
+              <circle cx="20" cy="100" r="3" fill="#091828" />
+            </g>
           </svg>
         </div>
 
@@ -133,23 +193,38 @@ export const Splash = () => {
           <p className="text-xs font-mono tracking-widest text-[#D4A843] mt-0.5">
             {codename}
           </p>
-          <p className="text-xs text-[#F5EBD6]/80 mt-2">
+          <p className="text-xs text-[#F5EBD6]/85 mt-1.5">
             Tap to step. Dodge guard beams. Grab the diamond.
           </p>
         </div>
+
+        {data?.deadliestYesterdayTrap && (
+          <div className="px-3 py-1 rounded-full border border-[#D4A843]/50 bg-[#091828]/90 text-xs font-mono text-[#D4A843]">
+            Deadliest trap yesterday: u/{data.deadliestYesterdayTrap.author} (
+            {data.deadliestYesterdayTrap.catches} caught)
+          </div>
+        )}
+
+        {data?.yourTrapReport && (
+          <div className="px-3 py-1 rounded-full border border-[#2AA198]/60 bg-[#0B2E36]/80 text-xs font-mono text-[#2AA198]">
+            Your F{data.yourTrapReport.floorIndex} trap caught{' '}
+            {data.yourTrapReport.catches}/{data.yourTrapReport.attempts} thieves
+          </div>
+        )}
       </div>
 
       <div className="w-full max-w-sm flex flex-col items-center gap-2">
         <button
           type="button"
           onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
-          className="w-full py-3 rounded-md bg-[#D4A843] hover:bg-[#E2B957] active:scale-[0.98] text-[#091828] font-bold tracking-wider uppercase text-sm shadow-md cursor-pointer transition"
+          className="w-full min-h-[44px] py-3 rounded-md bg-[#D4A843] hover:bg-[#E2B957] active:scale-[0.98] text-[#091828] font-bold tracking-wider uppercase text-sm shadow-md cursor-pointer transition"
         >
           Crack the Vault
         </button>
-        <div className="text-[11px] font-mono text-[#F5EBD6]/75">
-          {clearText}
+        <div className="text-xs font-mono text-[#F5EBD6]/80 text-center">
+          {statusLine}
           {data && data.streak > 0 ? ` · ${data.streak}d streak` : ''}
+          {data && data.cumulativeClears > 0 ? ` · ${data.rank}` : ''}
         </div>
       </div>
     </div>

@@ -12,10 +12,13 @@ import type { FloorConfig, Point } from '../../shared/types';
 type VaultBoardProps = {
   floor: FloorConfig;
   playerPos: Point;
+  playerRoute?: Point[];
+  pulseTile?: Point | null;
   turn: number;
   hasLoot: boolean;
   hasBonus: boolean;
   status: 'playing' | 'caught' | 'cleared';
+  caughtBy?: 'guard' | 'laser' | null;
   showGhost: boolean;
   highlightSlots?: Point[];
   selectedSlot?: Point | null;
@@ -26,10 +29,13 @@ type VaultBoardProps = {
 export const VaultBoard = ({
   floor,
   playerPos,
+  playerRoute,
+  pulseTile,
   turn,
   hasLoot,
   hasBonus,
   status,
+  caughtBy,
   showGhost,
   highlightSlots,
   selectedSlot,
@@ -64,6 +70,27 @@ export const VaultBoard = ({
         role="img"
         aria-label={`Vault floor ${floor.floorIndex}: ${floor.title}`}
       >
+        <defs>
+          <pattern
+            id="cone-hatch"
+            width="7"
+            height="7"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="7" height="7" fill="#E85D3F" fillOpacity="0.16" />
+            <line
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="7"
+              stroke="#E85D3F"
+              strokeOpacity="0.65"
+              strokeWidth="2"
+            />
+          </pattern>
+        </defs>
+
         {/* Outer blueprint border ticks */}
         <rect
           x={4}
@@ -182,6 +209,22 @@ export const VaultBoard = ({
                   />
                 )}
 
+                {/* First-move pulsing guide ring */}
+                {pulseTile && samePoint(pulseTile, p) && status === 'playing' && (
+                  <rect
+                    x={pad + x * cell + 4}
+                    y={pad + y * cell + 4}
+                    width={cell - 8}
+                    height={cell - 8}
+                    rx={5}
+                    fill="#D4A843"
+                    fillOpacity="0.18"
+                    stroke="#D4A843"
+                    strokeWidth="2.4"
+                    className="animate-pulse"
+                  />
+                )}
+
                 {/* Self wait-1-turn tap ring */}
                 {canReach && isWaitTile && !highlightSlots && (
                   <circle
@@ -211,6 +254,29 @@ export const VaultBoard = ({
               </g>
             );
           })
+        )}
+
+        {/* Player Route Ink Trail */}
+        {playerRoute && playerRoute.length > 1 && (
+          <g pointerEvents="none">
+            {playerRoute.slice(0, -1).map((pt, idx) => {
+              const next = playerRoute[idx + 1]!;
+              const isJump = Math.abs(pt.x - next.x) + Math.abs(pt.y - next.y) > 1;
+              return (
+                <line
+                  key={`ink-${idx}`}
+                  x1={cx(pt.x)}
+                  y1={cy(pt.y)}
+                  x2={cx(next.x)}
+                  y2={cy(next.y)}
+                  stroke={isJump ? '#2AA198' : '#F5EBD6'}
+                  strokeWidth="2"
+                  strokeOpacity="0.34"
+                  strokeDasharray={isJump ? '3 3' : '5 3'}
+                />
+              );
+            })}
+          </g>
         )}
 
         {/* House Ghost Trail */}
@@ -303,11 +369,10 @@ export const VaultBoard = ({
               <polygon
                 key={`cone-${g.id}`}
                 points={`${p1} ${p2} ${p3} ${p4}`}
-                fill="#E85D3F"
-                fillOpacity="0.26"
+                fill="url(#cone-hatch)"
                 stroke="#E85D3F"
-                strokeOpacity="0.55"
-                strokeWidth="1"
+                strokeOpacity={status === 'caught' && caughtBy === 'guard' ? 0.95 : 0.65}
+                strokeWidth={status === 'caught' && caughtBy === 'guard' ? 2 : 1.2}
               />
             );
           })}
@@ -350,7 +415,7 @@ export const VaultBoard = ({
                   x={cx(l.x)}
                   y={yMid - 9}
                   textAnchor="middle"
-                  fontSize="8"
+                  fontSize="9"
                   fontWeight="bold"
                   fill="#E85D3F"
                   fontFamily="monospace"
@@ -363,7 +428,7 @@ export const VaultBoard = ({
                   x={cx(l.x)}
                   y={yMid - 9}
                   textAnchor="middle"
-                  fontSize="8"
+                  fontSize="9"
                   fontWeight="bold"
                   fill="#FBBF24"
                   fontFamily="monospace"
@@ -425,7 +490,7 @@ export const VaultBoard = ({
           </g>
         )}
 
-        {/* Guards + Next-Turn Preview */}
+        {/* Guards + Next-Turn Preview + Alert ! */}
         {floor.guards.map((g) => {
           const cur = getGuardFrame(g, turn);
           const nxt = getGuardFrame(g, turn + 1);
@@ -437,6 +502,12 @@ export const VaultBoard = ({
           const nx = cx(nxt.x);
           const ny = cy(nxt.y);
           const movesNext = nxt.x !== cur.x || nxt.y !== cur.y;
+          const spottedPlayer =
+            status === 'caught' &&
+            caughtBy === 'guard' &&
+            getGuardVisionTiles(floor, g, turn).some((t) =>
+              samePoint(t, playerPos)
+            );
           const tipX = nx + nd.x * 23;
           const tipY = ny + nd.y * 23;
           const base1X = nx + nd.x * 16 + nperp.x * 4.5;
@@ -500,6 +571,28 @@ export const VaultBoard = ({
                 r={3.5}
                 fill="#091828"
               />
+              {spottedPlayer && (
+                <g className="animate-alert-pop">
+                  <circle
+                    cx={gx}
+                    cy={gy - 21}
+                    r={9}
+                    fill="#FBBF24"
+                    stroke="#091828"
+                    strokeWidth="1.8"
+                  />
+                  <text
+                    x={gx}
+                    y={gy - 17}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="900"
+                    fill="#091828"
+                  >
+                    !
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}
