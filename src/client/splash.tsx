@@ -216,7 +216,13 @@ export const Splash = () => {
       <div className="w-full max-w-sm flex flex-col items-center gap-2">
         <button
           type="button"
-          onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
+          onClick={(e) => {
+            if (typeof window !== 'undefined' && window.self === window.top) {
+              window.location.href = './game.html';
+              return;
+            }
+            requestExpandedMode(e.nativeEvent, 'game');
+          }}
           className="w-full min-h-[44px] py-3 rounded-md bg-[#D4A843] hover:bg-[#E2B957] active:scale-[0.98] text-[#091828] font-bold tracking-wider uppercase text-sm shadow-md cursor-pointer transition"
         >
           Crack the Vault
