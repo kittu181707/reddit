@@ -1,10 +1,6 @@
 import type { Direction } from '../../shared/types';
-import {
-  COP_PALETTE,
-  COP_TOPDOWN_GRID,
-  THIEF_PALETTE,
-  THIEF_TOPDOWN_GRID,
-} from './pixelData';
+import { getPoliceTorchPose } from '../policeLight';
+import { COP_GRID, COP_PALETTE, THIEF_GRID, THIEF_PALETTE } from './pixelData';
 
 type PixelRect = {
   x: number;
@@ -79,14 +75,7 @@ export const PixelSprite = ({
   );
 };
 
-const FACING_ANGLE: Readonly<Record<Direction, number>> = {
-  N: 0,
-  E: 90,
-  S: 180,
-  W: 270,
-};
-
-type TopDownCharacterProps = {
+type HeistCharacterProps = {
   kind: 'cop' | 'thief';
   facing: Direction;
   cx: number;
@@ -94,27 +83,62 @@ type TopDownCharacterProps = {
   px: number;
 };
 
-export const TopDownCharacter = ({
+export const HeistCharacter = ({
   kind,
   facing,
   cx,
   cy,
   px,
-}: TopDownCharacterProps) => (
-  <g
-    transform={`rotate(${FACING_ANGLE[facing]}, ${cx}, ${cy})`}
-    data-actor={kind}
-    data-facing={facing}
-  >
+}: HeistCharacterProps) => (
+  <g data-actor={kind} data-facing={facing}>
     <PixelSprite
-      grid={kind === 'cop' ? COP_TOPDOWN_GRID : THIEF_TOPDOWN_GRID}
+      grid={kind === 'cop' ? COP_GRID : THIEF_GRID}
       palette={kind === 'cop' ? COP_PALETTE : THIEF_PALETTE}
       cx={cx}
       cy={cy}
       px={px}
+      flipX={facing === 'W'}
     />
+    {kind === 'cop' && <PoliceTorch facing={facing} cx={cx} cy={cy} px={px} />}
   </g>
 );
+
+type PoliceTorchProps = Omit<HeistCharacterProps, 'kind'>;
+
+export const PoliceTorch = ({ facing, cx, cy, px }: PoliceTorchProps) => {
+  const pose = getPoliceTorchPose(cx, cy, facing, px);
+  return (
+    <g
+      transform={`translate(${pose.x}, ${pose.y}) rotate(${pose.angle}) scale(${pose.scale})`}
+      data-torch-facing={facing}
+      data-lens-x={pose.lensX}
+      data-lens-y={pose.lensY}
+    >
+      <rect
+        x="-4"
+        y="-8"
+        width="8"
+        height="14"
+        fill="#1b293a"
+        stroke="#06101d"
+        strokeWidth="2"
+      />
+      <rect x="-2" y="-5" width="4" height="8" fill="#607085" />
+      <rect x="-4" y="-11" width="8" height="3" fill="#f0bb8e" />
+      <rect
+        x="-5"
+        y="-15"
+        width="10"
+        height="6"
+        fill="#8b9aad"
+        stroke="#06101d"
+        strokeWidth="2"
+      />
+      <rect x="-4" y="-16" width="8" height="4" fill="#fff2b0" />
+      <rect x="-2" y="-16" width="4" height="2" fill="#ffffff" />
+    </g>
+  );
+};
 
 const FLAME_PALETTE: Readonly<Record<string, string>> = {
   o: '#e85d3f',

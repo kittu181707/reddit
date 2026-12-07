@@ -14,7 +14,8 @@ import type {
   GuardSpec,
   Point,
 } from '../../shared/types';
-import { PixelSprite, TopDownCharacter } from './PixelSprites';
+import { getPoliceTorchPose } from '../policeLight';
+import { PixelSprite, HeistCharacter } from './PixelSprites';
 import {
   DIAMOND_GRID,
   DIAMOND_PALETTE,
@@ -74,6 +75,7 @@ export const VaultBoard = ({
 
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
+  const characterPixel = 1.8;
 
   const visionSet = new Set<string>();
   for (const g of floor.guards) {
@@ -179,32 +181,35 @@ export const VaultBoard = ({
     });
   }
 
-  // Flashlight cone polygons
-  const coneGeometry = floor.guards.map((guard) => {
-    const visionTiles = getGuardVisionTiles(floor, guard, turn);
+  // Current and next-turn light use the same wall-blocked sightlines as catches.
+  const guardBeam = (guard: GuardSpec, atTurn: number) => {
+    const visionTiles = getGuardVisionTiles(floor, guard, atTurn);
     if (visionTiles.length <= 1) return null;
-    const cur = getGuardFrame(guard, turn);
+    const cur = getGuardFrame(guard, atTurn);
     const d = DIR_DELTA[cur.dir];
     const perp = { x: -d.y, y: d.x };
     const last = visionTiles[visionTiles.length - 1]!;
     const gx = cx(cur.x);
     const gy = cy(cur.y);
-    const ox = gx + d.x * 8;
-    const oy = gy + d.y * 8;
+    const torch = getPoliceTorchPose(gx, gy, cur.dir, characterPixel);
+    const ox = torch.lensX;
+    const oy = torch.lensY;
     const fx = cx(last.x) + d.x * (cell / 2 - 4);
     const fy = cy(last.y) + d.y * (cell / 2 - 4);
     return {
-      guard,
-      gx,
-      gy,
+      visionTiles,
+      ox,
+      oy,
       fx,
       fy,
-      p1: `${ox + perp.x * 8},${oy + perp.y * 8}`,
-      p2: `${fx + perp.x * 26},${fy + perp.y * 26}`,
-      p3: `${fx - perp.x * 26},${fy - perp.y * 26}`,
-      p4: `${ox - perp.x * 8},${oy - perp.y * 8}`,
+      outer: `${ox + perp.x * 5},${oy + perp.y * 5} ${fx + perp.x * 30},${fy + perp.y * 30} ${fx - perp.x * 30},${fy - perp.y * 30} ${ox - perp.x * 5},${oy - perp.y * 5}`,
+      core: `${ox + perp.x * 2},${oy + perp.y * 2} ${fx + perp.x * 16},${fy + perp.y * 16} ${fx - perp.x * 16},${fy - perp.y * 16} ${ox - perp.x * 2},${oy - perp.y * 2}`,
     };
-  });
+  };
+  const coneGeometry = floor.guards.map((guard) => guardBeam(guard, turn));
+  const nextConeGeometry = floor.guards.map((guard) =>
+    guardBeam(guard, turn + 1)
+  );
 
   const guardsByRow: Array<Array<{ guard: GuardSpec; x: number; y: number }>> =
     Array.from({ length: floor.size }, () => []);
@@ -240,7 +245,7 @@ export const VaultBoard = ({
                 width="5"
                 height="12"
                 fill="#f97316"
-                fillOpacity="0.48"
+                fillOpacity="0.24"
               />
             </pattern>
 
@@ -250,16 +255,38 @@ export const VaultBoard = ({
                   key={`cone-${i}`}
                   id={id(`cone-${i}`)}
                   gradientUnits="userSpaceOnUse"
-                  x1={cone.gx}
-                  y1={cone.gy}
+                  x1={cone.ox}
+                  y1={cone.oy}
                   x2={cone.fx}
                   y2={cone.fy}
                 >
-                  <stop offset="0%" stopColor="#fde047" stopOpacity="0.28" />
-                  <stop offset="65%" stopColor="#f97316" stopOpacity="0.14" />
-                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0.03" />
+                  <stop offset="0%" stopColor="#fff7d6" stopOpacity="0.68" />
+                  <stop offset="38%" stopColor="#ffe3a1" stopOpacity="0.42" />
+                  <stop offset="100%" stopColor="#ffc76e" stopOpacity="0.12" />
                 </linearGradient>
               ) : null
+            )}
+
+            {[coneGeometry, nextConeGeometry].map((beams, phase) =>
+              beams.map(
+                (beam, i) =>
+                  beam && (
+                    <clipPath
+                      key={`beam-clip-${phase}-${i}`}
+                      id={id(`beam-clip-${phase}-${i}`)}
+                    >
+                      {beam.visionTiles.map((tile) => (
+                        <rect
+                          key={`${tile.x}-${tile.y}`}
+                          x={padX + tile.x * cell}
+                          y={padTop + tile.y * cell}
+                          width={cell}
+                          height={cell}
+                        />
+                      ))}
+                    </clipPath>
+                  )
+              )
             )}
 
             {/* Running-bond steel plate joints for wall tops */}
@@ -301,6 +328,12 @@ export const VaultBoard = ({
               <stop offset="100%" stopColor="#02040a" stopOpacity="0.62" />
             </radialGradient>
 
+            <radialGradient id={id('torch-lens')}>
+              <stop offset="0%" stopColor="#fffbe5" stopOpacity="0.8" />
+              <stop offset="35%" stopColor="#ffe6a2" stopOpacity="0.3" />
+              <stop offset="100%" stopColor="#ffe6a2" stopOpacity="0" />
+            </radialGradient>
+
             {Object.entries(glowColors).map(([name, color]) => (
               <radialGradient key={name} id={id(`glow-${name}`)}>
                 <stop offset="0%" stopColor={color} stopOpacity="0.34" />
@@ -312,6 +345,18 @@ export const VaultBoard = ({
 
           {/* Outer Pixel Room Backdrop */}
           <rect x="0" y="0" width={totalW} height={totalH} fill="#090e1c" />
+          {floor.guards.length > 0 && (
+            <text
+              x={totalW / 2}
+              y="16"
+              textAnchor="middle"
+              fontSize="7.5"
+              fontFamily="monospace"
+              fill="#e7c98b"
+            >
+              TORCH = SIGHT · DASHED = NEXT TURN
+            </text>
+          )}
           <rect
             x="2"
             y="2"
@@ -692,6 +737,7 @@ export const VaultBoard = ({
                         height={cell - 4}
                         fill="none"
                         stroke="#ef4444"
+                        strokeOpacity="0.6"
                         strokeWidth="2"
                       />
                     </>
@@ -898,6 +944,16 @@ export const VaultBoard = ({
             y={padTop}
             width={boardPx}
             height={boardPx}
+            fill="#020712"
+            fillOpacity="0.14"
+            pointerEvents="none"
+            data-ambient-dim="0.14"
+          />
+          <rect
+            x={padX}
+            y={padTop}
+            width={boardPx}
+            height={boardPx}
             fill={`url(#${id('room-light')})`}
             pointerEvents="none"
           />
@@ -1030,22 +1086,60 @@ export const VaultBoard = ({
             </g>
           )}
 
-          {/* Guard Flashlight Beams */}
+          {/* Dashed light previews the police sightline after the next step. */}
+          <g pointerEvents="none">
+            {nextConeGeometry.map(
+              (beam, i) =>
+                beam && (
+                  <g
+                    key={`next-cone-${i}`}
+                    clipPath={`url(#${id(`beam-clip-1-${i}`)})`}
+                    data-patrol-beam="next"
+                    data-guard-id={floor.guards[i]?.id}
+                  >
+                    <polygon
+                      points={beam.outer}
+                      fill="#fbbf24"
+                      fillOpacity="0.05"
+                      stroke="#f6cf7a"
+                      strokeOpacity="0.7"
+                      strokeWidth="1.5"
+                      strokeDasharray="4 4"
+                    />
+                  </g>
+                )
+            )}
+          </g>
+
+          {/* A bright warm beam starts exactly at each held torch lens. */}
           <g pointerEvents="none" className="animate-vision-breathe">
             {coneGeometry.map((cone, i) =>
               cone ? (
-                <polygon
+                <g
                   key={`cone-${i}`}
-                  points={`${cone.p1} ${cone.p2} ${cone.p3} ${cone.p4}`}
-                  fill={`url(#${id(`cone-${i}`)})`}
-                  stroke="#f97316"
-                  strokeOpacity={
-                    status === 'caught' && caughtBy === 'guard' ? 0.9 : 0.4
-                  }
-                  strokeWidth={
-                    status === 'caught' && caughtBy === 'guard' ? 2 : 1
-                  }
-                />
+                  clipPath={`url(#${id(`beam-clip-0-${i}`)})`}
+                  data-patrol-beam="current"
+                  data-guard-id={floor.guards[i]?.id}
+                >
+                  <polygon
+                    points={cone.outer}
+                    fill={`url(#${id(`cone-${i}`)})`}
+                    stroke={
+                      status === 'caught' && caughtBy === 'guard'
+                        ? '#f87171'
+                        : '#ffe3a1'
+                    }
+                    strokeOpacity={
+                      status === 'caught' && caughtBy === 'guard' ? 0.9 : 0.28
+                    }
+                    strokeWidth="1.5"
+                  />
+                  <polygon
+                    points={cone.core}
+                    fill={`url(#${id(`cone-${i}`)})`}
+                    fillOpacity="0.55"
+                  />
+                </g>
               ) : null
             )}
           </g>
@@ -1592,9 +1686,14 @@ export const VaultBoard = ({
               {/* Pixel Police Officer Characters on Row y */}
               {(guardsByRow[y] ?? []).map(({ guard: g, x, y: gyIdx }) => {
                 const cur = getGuardFrame(g, turn);
-                const d = DIR_DELTA[cur.dir];
                 const gx = cx(x);
                 const gy = cy(gyIdx);
+                const torch = getPoliceTorchPose(
+                  gx,
+                  gy,
+                  cur.dir,
+                  characterPixel
+                );
                 const spottedPlayer =
                   status === 'caught' &&
                   caughtBy === 'guard' &&
@@ -1604,10 +1703,10 @@ export const VaultBoard = ({
                 return (
                   <g key={`cop-${g.id}`}>
                     <rect
-                      x={gx - 22}
-                      y={gy - 16}
-                      width={44}
-                      height={36}
+                      x={gx - 15}
+                      y={gy + 23}
+                      width={30}
+                      height={6}
                       fill="#040711"
                       fillOpacity="0.55"
                     />
@@ -1622,23 +1721,19 @@ export const VaultBoard = ({
                       strokeWidth="2"
                     />
 
-                    <TopDownCharacter
+                    <HeistCharacter
                       kind="cop"
                       facing={cur.dir}
                       cx={gx}
                       cy={gy}
-                      px={2.5}
+                      px={characterPixel}
                     />
 
-                    {/* Pixel Flashlight Beam Source */}
-                    <rect
-                      x={gx + d.x * 24 - 3}
-                      y={gy + d.y * 24 - 3}
-                      width={6}
-                      height={6}
-                      fill="#fef08a"
-                      stroke="#091124"
-                      strokeWidth="1.5"
+                    <circle
+                      cx={torch.lensX}
+                      cy={torch.lensY}
+                      r="11"
+                      fill={`url(#${id('torch-lens')})`}
                     />
 
                     {spottedPlayer && (
@@ -1669,7 +1764,7 @@ export const VaultBoard = ({
                 );
               })}
 
-              {/* Overhead thief character on row y */}
+              {/* Full-body masked thief, matching the supplied character art. */}
               {playerPos.y === y &&
                 (() => {
                   const tx = cx(playerPos.x);
@@ -1691,10 +1786,10 @@ export const VaultBoard = ({
                       )}
                       {/* A gold floor marker identifies the thief in every direction. */}
                       <rect
-                        x={tx - 22}
-                        y={ty - 16}
-                        width={44}
-                        height={36}
+                        x={tx - 15}
+                        y={ty + 23}
+                        width={30}
+                        height={6}
                         fill="#040711"
                         fillOpacity="0.55"
                       />
@@ -1715,12 +1810,12 @@ export const VaultBoard = ({
                         strokeWidth="2"
                       />
 
-                      <TopDownCharacter
+                      <HeistCharacter
                         kind="thief"
                         facing={playerFacing}
                         cx={tx}
                         cy={ty}
-                        px={2.5}
+                        px={characterPixel}
                       />
 
                       {/* Carried Diamond indicator when looted */}

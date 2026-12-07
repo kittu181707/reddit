@@ -7,7 +7,7 @@ import type { InitResponse } from '../shared/api';
 import {
   PixelSprite,
   PixelFlame,
-  TopDownCharacter,
+  HeistCharacter,
 } from './components/PixelSprites';
 import {
   DIAMOND_GRID,
@@ -103,13 +103,14 @@ export const Splash = () => {
                 <linearGradient
                   id="splash-cone"
                   gradientUnits="userSpaceOnUse"
-                  x1="60"
-                  y1="60"
+                  x1="70"
+                  y1="64"
                   x2="104"
                   y2="60"
                 >
-                  <stop offset="0%" stopColor="#fde047" stopOpacity="0.38" />
-                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0.06" />
+                  <stop offset="0%" stopColor="#fff7d6" stopOpacity="0.75" />
+                  <stop offset="40%" stopColor="#ffe3a1" stopOpacity="0.42" />
+                  <stop offset="100%" stopColor="#ffc76e" stopOpacity="0.12" />
                 </linearGradient>
                 <pattern
                   id="splash-danger"
@@ -215,6 +216,13 @@ export const Splash = () => {
                 })
               )}
 
+              <rect
+                width="120"
+                height="120"
+                fill="#020712"
+                fillOpacity="0.14"
+              />
+
               {/* Frame corners */}
               <g
                 fill="none"
@@ -229,13 +237,13 @@ export const Splash = () => {
                 <path d="M108 116 H116 V108" />
               </g>
 
-              {/* Sweeping police flashlight cone */}
-              <g className="animate-splash-cone">
+              {/* Torch beam stays attached to the cop's hand. */}
+              <g className="animate-vision-breathe">
                 <polygon
-                  points="60,55 104,41 104,79 60,65"
+                  points="70,62 116,42 116,78 70,66"
                   fill="url(#splash-cone)"
-                  stroke="#f97316"
-                  strokeOpacity="0.55"
+                  stroke="#ffe3a1"
+                  strokeOpacity="0.35"
                   strokeWidth="0.8"
                 />
               </g>
@@ -263,12 +271,12 @@ export const Splash = () => {
                   fill="#040711"
                   fillOpacity="0.7"
                 />
-                <TopDownCharacter
+                <HeistCharacter
                   kind="cop"
                   facing="E"
                   cx={60}
                   cy={60}
-                  px={0.9}
+                  px={0.7}
                 />
               </g>
 
@@ -335,12 +343,12 @@ export const Splash = () => {
                   fill="#040711"
                   fillOpacity="0.7"
                 />
-                <TopDownCharacter
+                <HeistCharacter
                   kind="thief"
                   facing="N"
                   cx={20}
                   cy={100}
-                  px={0.9}
+                  px={0.7}
                 />
               </g>
             </svg>
