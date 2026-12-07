@@ -1,3 +1,11 @@
+import type { Direction } from '../../shared/types';
+import {
+  COP_PALETTE,
+  COP_TOPDOWN_GRID,
+  THIEF_PALETTE,
+  THIEF_TOPDOWN_GRID,
+} from './pixelData';
+
 type PixelRect = {
   x: number;
   y: number;
@@ -55,11 +63,7 @@ export const PixelSprite = ({
   const runs = buildRuns(grid, palette);
 
   return (
-    <g
-      transform={
-        flipX ? `translate(${cx * 2}, 0) scale(-1, 1)` : undefined
-      }
-    >
+    <g transform={flipX ? `translate(${cx * 2}, 0) scale(-1, 1)` : undefined}>
       {runs.map((r, idx) => (
         <rect
           key={idx}
@@ -74,6 +78,43 @@ export const PixelSprite = ({
     </g>
   );
 };
+
+const FACING_ANGLE: Readonly<Record<Direction, number>> = {
+  N: 0,
+  E: 90,
+  S: 180,
+  W: 270,
+};
+
+type TopDownCharacterProps = {
+  kind: 'cop' | 'thief';
+  facing: Direction;
+  cx: number;
+  cy: number;
+  px: number;
+};
+
+export const TopDownCharacter = ({
+  kind,
+  facing,
+  cx,
+  cy,
+  px,
+}: TopDownCharacterProps) => (
+  <g
+    transform={`rotate(${FACING_ANGLE[facing]}, ${cx}, ${cy})`}
+    data-actor={kind}
+    data-facing={facing}
+  >
+    <PixelSprite
+      grid={kind === 'cop' ? COP_TOPDOWN_GRID : THIEF_TOPDOWN_GRID}
+      palette={kind === 'cop' ? COP_PALETTE : THIEF_PALETTE}
+      cx={cx}
+      cy={cy}
+      px={px}
+    />
+  </g>
+);
 
 const FLAME_PALETTE: Readonly<Record<string, string>> = {
   o: '#e85d3f',
@@ -113,14 +154,7 @@ export const PixelFlame = ({ size = 10, className }: PixelFlameProps) => {
       style={{ display: 'inline-block', verticalAlign: '-1px' }}
     >
       {runs.map((r, idx) => (
-        <rect
-          key={idx}
-          x={r.x}
-          y={r.y}
-          width={r.w}
-          height={1}
-          fill={r.fill}
-        />
+        <rect key={idx} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
       ))}
     </svg>
   );

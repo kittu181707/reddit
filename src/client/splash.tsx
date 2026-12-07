@@ -4,16 +4,16 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse } from '../shared/api';
-import { PixelSprite, PixelFlame } from './components/PixelSprites';
 import {
-  COP_GRID,
-  COP_PALETTE,
+  PixelSprite,
+  PixelFlame,
+  TopDownCharacter,
+} from './components/PixelSprites';
+import {
   DIAMOND_GRID,
   DIAMOND_PALETTE,
   RUBY_GRID,
   RUBY_PALETTE,
-  THIEF_GRID,
-  THIEF_PALETTE,
 } from './components/pixelData';
 
 export const Splash = () => {
@@ -72,23 +72,11 @@ export const Splash = () => {
                   <stop offset="0%" stopColor="#1b2642" />
                   <stop offset="100%" stopColor="#070b15" />
                 </radialGradient>
-                <linearGradient
-                  id="splash-floor-a"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
+                <linearGradient id="splash-floor-a" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#232f4b" />
                   <stop offset="100%" stopColor="#182238" />
                 </linearGradient>
-                <linearGradient
-                  id="splash-floor-b"
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="1"
-                >
+                <linearGradient id="splash-floor-b" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#1d2842" />
                   <stop offset="100%" stopColor="#141d31" />
                 </linearGradient>
@@ -130,8 +118,20 @@ export const Splash = () => {
                   patternUnits="userSpaceOnUse"
                   patternTransform="rotate(-45)"
                 >
-                  <rect width="5" height="5" fill="#ef4444" fillOpacity="0.18" />
-                  <rect x="0" y="0" width="2.2" height="5" fill="#f97316" fillOpacity="0.52" />
+                  <rect
+                    width="5"
+                    height="5"
+                    fill="#ef4444"
+                    fillOpacity="0.18"
+                  />
+                  <rect
+                    x="0"
+                    y="0"
+                    width="2.2"
+                    height="5"
+                    fill="#f97316"
+                    fillOpacity="0.52"
+                  />
                 </pattern>
                 <filter
                   id="splash-glow"
@@ -148,14 +148,19 @@ export const Splash = () => {
                 </filter>
               </defs>
 
-              <rect x="0" y="0" width="120" height="120" fill="url(#splash-bg)" />
+              <rect
+                x="0"
+                y="0"
+                width="120"
+                height="120"
+                fill="url(#splash-bg)"
+              />
 
               {/* 2.5D Floor plates & danger stripes */}
               {Array.from({ length: 6 }).map((_, y) =>
                 Array.from({ length: 6 }).map((__, x) => {
                   const wall =
-                    (x === 1 && (y === 2 || y === 3)) ||
-                    (x === 3 && y === 0);
+                    (x === 1 && (y === 2 || y === 3)) || (x === 3 && y === 0);
                   const danger = (x === 4 || x === 5) && y === 3;
                   return (
                     <g key={`${x}-${y}`}>
@@ -250,13 +255,20 @@ export const Splash = () => {
 
               {/* Police Officer Pixel Sprite */}
               <g>
-                <rect x="55" y="66" width="10" height="3" fill="#040711" fillOpacity="0.7" />
-                <PixelSprite
-                  grid={COP_GRID}
-                  palette={COP_PALETTE}
+                <rect
+                  x="55"
+                  y="66"
+                  width="10"
+                  height="3"
+                  fill="#040711"
+                  fillOpacity="0.7"
+                />
+                <TopDownCharacter
+                  kind="cop"
+                  facing="E"
                   cx={60}
                   cy={60}
-                  px={1.15}
+                  px={0.9}
                 />
               </g>
 
@@ -315,13 +327,20 @@ export const Splash = () => {
 
               {/* Animated Pixel Thief */}
               <g className="animate-splash-thief">
-                <rect x="15" y="106" width="10" height="3" fill="#040711" fillOpacity="0.7" />
-                <PixelSprite
-                  grid={THIEF_GRID}
-                  palette={THIEF_PALETTE}
+                <rect
+                  x="15"
+                  y="106"
+                  width="10"
+                  height="3"
+                  fill="#040711"
+                  fillOpacity="0.7"
+                />
+                <TopDownCharacter
+                  kind="thief"
+                  facing="N"
                   cx={20}
                   cy={100}
-                  px={1.15}
+                  px={0.9}
                 />
               </g>
             </svg>

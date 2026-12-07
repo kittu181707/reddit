@@ -7,6 +7,7 @@ export const COP_PALETTE: Readonly<Record<string, string>> = {
   h: '#6b211a',
   s: '#e8a87c',
   p: '#c97b53',
+  H: '#93c5fd',
 };
 
 export const COP_GRID: readonly string[] = [
@@ -28,6 +29,31 @@ export const COP_GRID: readonly string[] = [
   '...kkk....kkk...',
 ];
 
+// Overhead actors face north. The cap crown, shoulders, equipment and boots
+// remain visible as the complete silhouette turns with its map direction.
+export const COP_TOPDOWN_GRID: readonly string[] = [
+  '....................',
+  '.......kkkkkk.......',
+  '......kbbbbbbk......',
+  '.....kBBggBBBBk.....',
+  '.....kBBHHBBBBk.....',
+  '.....kbBHHBBBbk.....',
+  '.....kbBBBBBBbk.....',
+  '.....kbbbbbbbbk.....',
+  '......kkkkkkkk......',
+  '...kkkbbbbbbbbkkk...',
+  '..kbBBkdBBBBdkBBbk..',
+  '.kbBBBkdBBBBdkBBBbk.',
+  '.ksBBbkdBBBBdkbBBsk.',
+  '.kspBbkkkkkkkkbBpsk.',
+  '..kppkdbbbbbbdkppk..',
+  '...kkkddddddddkkk...',
+  '.....kddddddddk.....',
+  '......kddkkddk......',
+  '......kkk..kkk......',
+  '....................',
+];
+
 export const THIEF_PALETTE: Readonly<Record<string, string>> = {
   k: '#091124',
   d: '#1e293b',
@@ -36,6 +62,9 @@ export const THIEF_PALETTE: Readonly<Record<string, string>> = {
   s: '#e8a87c',
   p: '#c97b53',
   g: '#94a3b8',
+  c: '#78513b',
+  C: '#c99a61',
+  a: '#f0d39a',
 };
 
 export const THIEF_GRID: readonly string[] = [
@@ -55,6 +84,29 @@ export const THIEF_GRID: readonly string[] = [
   '...kdddkkdddk...',
   '...kddk..kddk...',
   '...kkk....kkk...',
+];
+
+export const THIEF_TOPDOWN_GRID: readonly string[] = [
+  '....................',
+  '.......kkkkkk.......',
+  '......kttttttk......',
+  '.....ktgggttttk.....',
+  '.....ktgggttttk.....',
+  '.....kttttttttk.....',
+  '.....kddddddddk.....',
+  '.....kddddddddk.....',
+  '......kkkkkkkk......',
+  '...kkkwwwwwwwwkkk...',
+  '..kwwwkddddddkwwwk..',
+  '.kdwwwkcCCCCckwwwdk.',
+  '.ksdddkcCaCCckdddsk.',
+  '.kspwwkcCCCCckwwpsk.',
+  '..kppkcccccccckppk..',
+  '...kkkddddddddkkk...',
+  '.....kddddddddk.....',
+  '......kddkkddk......',
+  '......kkk..kkk......',
+  '....................',
 ];
 
 export const DIAMOND_PALETTE: Readonly<Record<string, string>> = {

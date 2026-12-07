@@ -8,17 +8,18 @@ import {
   isWall,
   samePoint,
 } from '../../shared/engine';
-import type { FloorConfig, Point } from '../../shared/types';
-import { PixelSprite } from './PixelSprites';
+import type {
+  Direction,
+  FloorConfig,
+  GuardSpec,
+  Point,
+} from '../../shared/types';
+import { PixelSprite, TopDownCharacter } from './PixelSprites';
 import {
-  COP_GRID,
-  COP_PALETTE,
   DIAMOND_GRID,
   DIAMOND_PALETTE,
   RUBY_GRID,
   RUBY_PALETTE,
-  THIEF_GRID,
-  THIEF_PALETTE,
 } from './pixelData';
 
 type VaultBoardProps = {
@@ -56,12 +57,16 @@ export const VaultBoard = ({
 }: VaultBoardProps) => {
   // 64 = 16x16 pixel grid at 4 SVG units per game pixel
   const cell = 64;
-  const padX = 8;
-  const padTop = 20;
-  const padBottom = 8;
+  const padX = 18;
+  const padTop = 34;
+  const padBottom = 18;
   const boardPx = floor.size * cell;
   const totalW = boardPx + padX * 2;
   const totalH = boardPx + padTop + padBottom;
+  const wallAt = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < floor.size && y < floor.size
+      ? isWall(floor, { x, y })
+      : false;
 
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -77,9 +82,102 @@ export const VaultBoard = ({
     }
   }
 
-  const slotSet = new Set(
-    (highlightSlots ?? []).map((s) => `${s.x},${s.y}`)
-  );
+  const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
+
+  const playerFacing: Direction = (() => {
+    if (!playerRoute) return 'N';
+    for (let i = playerRoute.length - 1; i > 0; i--) {
+      const prev = playerRoute[i - 1]!;
+      const next = playerRoute[i]!;
+      if (samePoint(prev, next)) continue;
+      // Face the entry step when a vent instantly moves the thief across the map.
+      const vent = floor.vents.find(
+        (v) => samePoint(v.a, next) || samePoint(v.b, next)
+      );
+      const entered = vent ? (samePoint(vent.a, next) ? vent.b : vent.a) : next;
+      const dx = entered.x - prev.x;
+      const dy = entered.y - prev.y;
+      if (dx === 0 && dy === 0) continue;
+      if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'E' : 'W';
+      return dy > 0 ? 'S' : 'N';
+    }
+    return 'N';
+  })();
+
+  const glowColors = {
+    gold: '#fbbf24',
+    cyan: '#67e8f9',
+    green: '#4ade80',
+    pink: '#fb7185',
+    teal: '#2dd4bf',
+    red: '#f87171',
+  };
+
+  const glowSpots: Array<{
+    key: string;
+    color: keyof typeof glowColors;
+    x: number;
+    y: number;
+    r: number;
+  }> = [];
+  if (!hasLoot) {
+    glowSpots.push({
+      key: 'loot',
+      color: 'cyan',
+      x: cx(floor.loot.x),
+      y: cy(floor.loot.y) + 8,
+      r: 30,
+    });
+  }
+  if (floor.bonus && !hasBonus) {
+    glowSpots.push({
+      key: 'bonus',
+      color: 'pink',
+      x: cx(floor.bonus.x),
+      y: cy(floor.bonus.y) + 8,
+      r: 24,
+    });
+  }
+  glowSpots.push({
+    key: 'exit',
+    color: hasLoot ? 'green' : 'pink',
+    x: cx(floor.exit.x),
+    y: cy(floor.exit.y) + 8,
+    r: 28,
+  });
+  for (const [i, v] of floor.vents.entries()) {
+    glowSpots.push({
+      key: `vent-a-${i}`,
+      color: 'teal',
+      x: cx(v.a.x),
+      y: cy(v.a.y) + 6,
+      r: 24,
+    });
+    glowSpots.push({
+      key: `vent-b-${i}`,
+      color: 'teal',
+      x: cx(v.b.x),
+      y: cy(v.b.y) + 6,
+      r: 24,
+    });
+  }
+  glowSpots.push({
+    key: 'player',
+    color: 'gold',
+    x: cx(playerPos.x),
+    y: cy(playerPos.y) + 10,
+    r: 26,
+  });
+  for (const g of floor.guards) {
+    const cur = getGuardFrame(g, turn);
+    glowSpots.push({
+      key: `guard-${g.id}`,
+      color: 'red',
+      x: cx(cur.x),
+      y: cy(cur.y) + 10,
+      r: 24,
+    });
+  }
 
   // Flashlight cone polygons
   const coneGeometry = floor.guards.map((guard) => {
@@ -108,9 +206,8 @@ export const VaultBoard = ({
     };
   });
 
-  const guardsByRow = Array.from({ length: floor.size }, () =>
-    [] as Array<{ guard: (typeof floor.guards)[number]; x: number; y: number }>
-  );
+  const guardsByRow: Array<Array<{ guard: GuardSpec; x: number; y: number }>> =
+    Array.from({ length: floor.size }, () => []);
   for (const g of floor.guards) {
     const cur = getGuardFrame(g, turn);
     const row = guardsByRow[cur.y];
@@ -137,7 +234,14 @@ export const VaultBoard = ({
               patternTransform="rotate(-45)"
             >
               <rect width="12" height="12" fill="#dc2626" fillOpacity="0.18" />
-              <rect x="0" y="0" width="5" height="12" fill="#f97316" fillOpacity="0.48" />
+              <rect
+                x="0"
+                y="0"
+                width="5"
+                height="12"
+                fill="#f97316"
+                fillOpacity="0.48"
+              />
             </pattern>
 
             {coneGeometry.map((cone, i) =>
@@ -157,6 +261,53 @@ export const VaultBoard = ({
                 </linearGradient>
               ) : null
             )}
+
+            {/* Running-bond steel plate joints for wall tops */}
+            <pattern
+              id={id('wall-brick')}
+              width="32"
+              height="16"
+              patternUnits="userSpaceOnUse"
+            >
+              <rect
+                y="14"
+                width="32"
+                height="2"
+                fill="#182337"
+                fillOpacity="0.65"
+              />
+              <rect
+                x="0"
+                y="0"
+                width="2"
+                height="14"
+                fill="#182337"
+                fillOpacity="0.5"
+              />
+              <rect
+                x="16"
+                y="8"
+                width="2"
+                height="8"
+                fill="#182337"
+                fillOpacity="0.5"
+              />
+            </pattern>
+
+            {/* Room-wide cool light falling off toward the vault corners */}
+            <radialGradient id={id('room-light')} cx="50%" cy="44%" r="68%">
+              <stop offset="0%" stopColor="#31547d" stopOpacity="0.22" />
+              <stop offset="55%" stopColor="#0a1424" stopOpacity="0.05" />
+              <stop offset="100%" stopColor="#02040a" stopOpacity="0.62" />
+            </radialGradient>
+
+            {Object.entries(glowColors).map(([name, color]) => (
+              <radialGradient key={name} id={id(`glow-${name}`)}>
+                <stop offset="0%" stopColor={color} stopOpacity="0.34" />
+                <stop offset="52%" stopColor={color} stopOpacity="0.12" />
+                <stop offset="100%" stopColor={color} stopOpacity="0" />
+              </radialGradient>
+            ))}
           </defs>
 
           {/* Outer Pixel Room Backdrop */}
@@ -171,6 +322,190 @@ export const VaultBoard = ({
             strokeOpacity="0.5"
             strokeWidth="2"
           />
+
+          {/* Raised steel room border around the play field */}
+          {(() => {
+            const ringPad = 10;
+            const ringL = padX - ringPad;
+            const ringT = padTop - ringPad;
+            const ringR = padX + boardPx + ringPad;
+            const ringB = padTop + boardPx + ringPad;
+            const ringW = ringR - ringL;
+            return (
+              <g pointerEvents="none">
+                <rect
+                  x={ringL}
+                  y={ringT}
+                  width={ringW}
+                  height={ringB - ringT}
+                  fill="#0b1322"
+                />
+                {/* Top wall rail */}
+                <rect
+                  x={ringL}
+                  y={ringT}
+                  width={ringW}
+                  height="10"
+                  fill="#3a4e6c"
+                />
+                <rect
+                  x={ringL}
+                  y={ringT}
+                  width={ringW}
+                  height="2"
+                  fill="#7188a5"
+                />
+                <rect
+                  x={ringL}
+                  y={ringT + 8}
+                  width={ringW}
+                  height="2"
+                  fill="#0a1220"
+                />
+                <rect
+                  x={ringL}
+                  y={ringT}
+                  width={ringW}
+                  height="10"
+                  fill={`url(#${id('wall-brick')})`}
+                />
+                {/* Left wall rail */}
+                <rect
+                  x={ringL}
+                  y={padTop}
+                  width="10"
+                  height={boardPx}
+                  fill="#2e405c"
+                />
+                <rect
+                  x={ringL}
+                  y={padTop}
+                  width="2"
+                  height={boardPx}
+                  fill="#5f7694"
+                />
+                <rect
+                  x={ringL + 8}
+                  y={padTop}
+                  width="2"
+                  height={boardPx}
+                  fill="#0b1322"
+                />
+                <rect
+                  x={ringL}
+                  y={padTop}
+                  width="10"
+                  height={boardPx}
+                  fill={`url(#${id('wall-brick')})`}
+                />
+                {/* Right wall rail */}
+                <rect
+                  x={ringR - 10}
+                  y={padTop}
+                  width="10"
+                  height={boardPx}
+                  fill="#293b55"
+                />
+                <rect
+                  x={ringR - 10}
+                  y={padTop}
+                  width="2"
+                  height={boardPx}
+                  fill="#435a78"
+                />
+                <rect
+                  x={ringR - 2}
+                  y={padTop}
+                  width="2"
+                  height={boardPx}
+                  fill="#080f1c"
+                />
+                <rect
+                  x={ringR - 10}
+                  y={padTop}
+                  width="10"
+                  height={boardPx}
+                  fill={`url(#${id('wall-brick')})`}
+                />
+                {/* Bottom wall rail */}
+                <rect
+                  x={ringL}
+                  y={ringB - 10}
+                  width={ringW}
+                  height="10"
+                  fill="#22324b"
+                />
+                <rect
+                  x={ringL}
+                  y={ringB - 10}
+                  width={ringW}
+                  height="2"
+                  fill="#405571"
+                />
+                <rect
+                  x={ringL}
+                  y={ringB - 2}
+                  width={ringW}
+                  height="2"
+                  fill="#070d18"
+                />
+                <rect
+                  x={ringL}
+                  y={ringB - 10}
+                  width={ringW}
+                  height="10"
+                  fill={`url(#${id('wall-brick')})`}
+                />
+                {/* Corner caps + corner bolts */}
+                {[
+                  { x: ringL - 2, y: ringT - 2 },
+                  { x: ringR - 14, y: ringT - 2 },
+                  { x: ringL - 2, y: ringB - 14 },
+                  { x: ringR - 14, y: ringB - 14 },
+                ].map(({ x, y }, i) => (
+                  <g key={`ring-corner-${i}`}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width="16"
+                      height="16"
+                      fill="#1b2940"
+                      stroke="#0a1220"
+                      strokeWidth="2"
+                    />
+                    <rect
+                      x={x + 3}
+                      y={y + 3}
+                      width="4"
+                      height="4"
+                      fill="#d4a843"
+                    />
+                    <rect
+                      x={x + 9}
+                      y={y + 9}
+                      width="3"
+                      height="3"
+                      fill="#6e86a4"
+                    />
+                  </g>
+                ))}
+                {/* Security caution bands on the near wall */}
+                {[0.27, 0.73].map((f, i) => (
+                  <g key={`ring-hazard-${i}`}>
+                    <rect
+                      x={ringL + ringW * f - 14}
+                      y={ringB - 10}
+                      width="28"
+                      height="10"
+                      fill={`url(#${id('danger-px')})`}
+                      stroke="#091124"
+                      strokeWidth="2"
+                    />
+                  </g>
+                ))}
+              </g>
+            );
+          })()}
 
           {/* Layer 1: Pixel-Art Flagstone Floor Tiles */}
           {Array.from({ length: floor.size }).map((_, y) =>
@@ -193,9 +528,9 @@ export const VaultBoard = ({
               const px = padX + x * cell;
               const py = padTop + y * cell;
               const parity = (x + y) % 2 === 0;
-              const tileBase = parity ? '#1d2742' : '#172038';
-              const tileShade = parity ? '#141c32' : '#10182b';
-              const tileLight = parity ? '#2a3759' : '#232f4d';
+              const tileBase = parity ? '#24344b' : '#203047';
+              const tileShade = parity ? '#172337' : '#162235';
+              const tileLight = parity ? '#354961' : '#30445b';
 
               return (
                 <g key={`tile-${x}-${y}`} pointerEvents="none">
@@ -208,18 +543,136 @@ export const VaultBoard = ({
                     fill={tileBase}
                   />
                   {/* Pixel Bevel Top-Left & Shadow Bottom-Right */}
-                  <rect x={px + 2} y={py + 2} width={cell - 4} height={2} fill={tileLight} />
-                  <rect x={px + 2} y={py + 2} width={2} height={cell - 4} fill={tileLight} />
-                  <rect x={px + 2} y={py + cell - 4} width={cell - 4} height={2} fill={tileShade} />
-                  <rect x={px + cell - 4} y={py + 2} width={2} height={cell - 4} fill={tileShade} />
+                  <rect
+                    x={px + 2}
+                    y={py + 2}
+                    width={cell - 4}
+                    height={2}
+                    fill={tileLight}
+                  />
+                  <rect
+                    x={px + 2}
+                    y={py + 2}
+                    width={2}
+                    height={cell - 4}
+                    fill={tileLight}
+                  />
+                  <rect
+                    x={px + 2}
+                    y={py + cell - 4}
+                    width={cell - 4}
+                    height={2}
+                    fill={tileShade}
+                  />
+                  <rect
+                    x={px + cell - 4}
+                    y={py + 2}
+                    width={2}
+                    height={cell - 4}
+                    fill={tileShade}
+                  />
                   {/* Tiny Pixel Corner Rivets */}
                   {!wall && (
                     <>
-                      <rect x={px + 6} y={py + 6} width={2} height={2} fill="#475569" />
-                      <rect x={px + cell - 8} y={py + 6} width={2} height={2} fill="#475569" />
-                      <rect x={px + 6} y={py + cell - 8} width={2} height={2} fill="#334155" />
-                      <rect x={px + cell - 8} y={py + cell - 8} width={2} height={2} fill="#334155" />
+                      <rect
+                        x={px + 6}
+                        y={py + 6}
+                        width={2}
+                        height={2}
+                        fill="#475569"
+                      />
+                      <rect
+                        x={px + cell - 8}
+                        y={py + 6}
+                        width={2}
+                        height={2}
+                        fill="#475569"
+                      />
+                      <rect
+                        x={px + 6}
+                        y={py + cell - 8}
+                        width={2}
+                        height={2}
+                        fill="#334155"
+                      />
+                      <rect
+                        x={px + cell - 8}
+                        y={py + cell - 8}
+                        width={2}
+                        height={2}
+                        fill="#334155"
+                      />
                     </>
+                  )}
+
+                  {/* Wall contact shadows keep the floor grounded under the raised rails */}
+                  {!wall && wallAt(x, y - 1) && (
+                    <>
+                      <rect
+                        x={px + 2}
+                        y={py + 2}
+                        width={cell - 4}
+                        height="5"
+                        fill="#040711"
+                        fillOpacity="0.42"
+                      />
+                      <rect
+                        x={px + 2}
+                        y={py + 7}
+                        width={cell - 4}
+                        height="4"
+                        fill="#040711"
+                        fillOpacity="0.22"
+                      />
+                      <rect
+                        x={px + 2}
+                        y={py + 11}
+                        width={cell - 4}
+                        height="3"
+                        fill="#040711"
+                        fillOpacity="0.1"
+                      />
+                    </>
+                  )}
+                  {!wall && wallAt(x - 1, y) && (
+                    <>
+                      <rect
+                        x={px + 2}
+                        y={py + 2}
+                        width="5"
+                        height={cell - 4}
+                        fill="#040711"
+                        fillOpacity="0.32"
+                      />
+                      <rect
+                        x={px + 7}
+                        y={py + 2}
+                        width="4"
+                        height={cell - 4}
+                        fill="#040711"
+                        fillOpacity="0.14"
+                      />
+                    </>
+                  )}
+                  {!wall && wallAt(x + 1, y) && (
+                    <rect
+                      x={px + cell - 6}
+                      y={py + 2}
+                      width="4"
+                      height={cell - 4}
+                      fill="#040711"
+                      fillOpacity="0.28"
+                    />
+                  )}
+                  {!wall && wallAt(x, y + 1) && (
+                    <rect
+                      x={px + 2}
+                      y={py + cell - 8}
+                      width={cell - 4}
+                      height="6"
+                      fill="#040711"
+                      fillOpacity="0.34"
+                    />
                   )}
 
                   {/* Police Vision Pixel Hazard Stripes */}
@@ -280,14 +733,62 @@ export const VaultBoard = ({
                         fillOpacity="0.08"
                       />
                       {/* Pixel L-Corners */}
-                      <rect x={px + 4} y={py + 4} width={10} height={3} fill="#a5f3fc" />
-                      <rect x={px + 4} y={py + 4} width={3} height={10} fill="#a5f3fc" />
-                      <rect x={px + cell - 14} y={py + 4} width={10} height={3} fill="#a5f3fc" />
-                      <rect x={px + cell - 7} y={py + 4} width={3} height={10} fill="#a5f3fc" />
-                      <rect x={px + 4} y={py + cell - 7} width={10} height={3} fill="#a5f3fc" />
-                      <rect x={px + 4} y={py + cell - 14} width={3} height={10} fill="#a5f3fc" />
-                      <rect x={px + cell - 14} y={py + cell - 7} width={10} height={3} fill="#a5f3fc" />
-                      <rect x={px + cell - 7} y={py + cell - 14} width={3} height={10} fill="#a5f3fc" />
+                      <rect
+                        x={px + 4}
+                        y={py + 4}
+                        width={10}
+                        height={3}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + 4}
+                        y={py + 4}
+                        width={3}
+                        height={10}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + cell - 14}
+                        y={py + 4}
+                        width={10}
+                        height={3}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + cell - 7}
+                        y={py + 4}
+                        width={3}
+                        height={10}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + 4}
+                        y={py + cell - 7}
+                        width={10}
+                        height={3}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + 4}
+                        y={py + cell - 14}
+                        width={3}
+                        height={10}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + cell - 14}
+                        y={py + cell - 7}
+                        width={10}
+                        height={3}
+                        fill="#a5f3fc"
+                      />
+                      <rect
+                        x={px + cell - 7}
+                        y={py + cell - 14}
+                        width={3}
+                        height={10}
+                        fill="#a5f3fc"
+                      />
                     </g>
                   )}
 
@@ -313,14 +814,62 @@ export const VaultBoard = ({
                           stroke="#fbbf24"
                           strokeWidth="2"
                         />
-                        <rect x={px + 8} y={py + 8} width={14} height={3} fill="#fde68a" />
-                        <rect x={px + 8} y={py + 8} width={3} height={14} fill="#fde68a" />
-                        <rect x={px + cell - 22} y={py + 8} width={14} height={3} fill="#fde68a" />
-                        <rect x={px + cell - 11} y={py + 8} width={3} height={14} fill="#fde68a" />
-                        <rect x={px + 8} y={py + cell - 11} width={14} height={3} fill="#fde68a" />
-                        <rect x={px + 8} y={py + cell - 22} width={3} height={14} fill="#fde68a" />
-                        <rect x={px + cell - 22} y={py + cell - 11} width={14} height={3} fill="#fde68a" />
-                        <rect x={px + cell - 11} y={py + cell - 22} width={3} height={14} fill="#fde68a" />
+                        <rect
+                          x={px + 8}
+                          y={py + 8}
+                          width={14}
+                          height={3}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + 8}
+                          y={py + 8}
+                          width={3}
+                          height={14}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + cell - 22}
+                          y={py + 8}
+                          width={14}
+                          height={3}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + cell - 11}
+                          y={py + 8}
+                          width={3}
+                          height={14}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + 8}
+                          y={py + cell - 11}
+                          width={14}
+                          height={3}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + 8}
+                          y={py + cell - 22}
+                          width={3}
+                          height={14}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + cell - 22}
+                          y={py + cell - 11}
+                          width={14}
+                          height={3}
+                          fill="#fde68a"
+                        />
+                        <rect
+                          x={px + cell - 11}
+                          y={py + cell - 22}
+                          width={3}
+                          height={14}
+                          fill="#fde68a"
+                        />
                       </g>
                     )}
 
@@ -342,6 +891,28 @@ export const VaultBoard = ({
               );
             })
           )}
+
+          {/* Cinematic top-down falloff and object light pools */}
+          <rect
+            x={padX}
+            y={padTop}
+            width={boardPx}
+            height={boardPx}
+            fill={`url(#${id('room-light')})`}
+            pointerEvents="none"
+          />
+          <g pointerEvents="none">
+            {glowSpots.map((spot) => (
+              <ellipse
+                key={spot.key}
+                cx={spot.x}
+                cy={spot.y}
+                rx={spot.r}
+                ry={spot.r * 0.62}
+                fill={`url(#${id(`glow-${spot.color}`)})`}
+              />
+            ))}
+          </g>
 
           {/* Pixel Vent Conduit Links */}
           {floor.vents.map((v, i) => (
@@ -368,11 +939,43 @@ export const VaultBoard = ({
                 const vy = cy(pt.y);
                 return (
                   <g key={`vp-${j}`}>
-                    <rect x={vx - 18} y={vy - 14} width={36} height={28} fill="#091124" />
-                    <rect x={vx - 16} y={vy - 12} width={32} height={24} fill="#0f3d44" stroke="#2dd4bf" strokeWidth="2" />
-                    <rect x={vx - 11} y={vy - 7} width={22} height={3} fill="#5eead4" />
-                    <rect x={vx - 11} y={vy - 1} width={22} height={3} fill="#5eead4" />
-                    <rect x={vx - 11} y={vy + 5} width={22} height={3} fill="#5eead4" />
+                    <rect
+                      x={vx - 18}
+                      y={vy - 14}
+                      width={36}
+                      height={28}
+                      fill="#091124"
+                    />
+                    <rect
+                      x={vx - 16}
+                      y={vy - 12}
+                      width={32}
+                      height={24}
+                      fill="#0f3d44"
+                      stroke="#2dd4bf"
+                      strokeWidth="2"
+                    />
+                    <rect
+                      x={vx - 11}
+                      y={vy - 7}
+                      width={22}
+                      height={3}
+                      fill="#5eead4"
+                    />
+                    <rect
+                      x={vx - 11}
+                      y={vy - 1}
+                      width={22}
+                      height={3}
+                      fill="#5eead4"
+                    />
+                    <rect
+                      x={vx - 11}
+                      y={vy + 5}
+                      width={22}
+                      height={3}
+                      fill="#5eead4"
+                    />
                   </g>
                 );
               })}
@@ -456,32 +1059,78 @@ export const VaultBoard = ({
             const yMid = cy(l.y);
             return (
               <g key={`laser-${i}`} pointerEvents="none">
-                <rect x={x0 - 2} y={yMid - 5} width={8} height={10} fill="#091124" stroke="#fbbf24" strokeWidth="1.5" />
-                <rect x={x1 - 6} y={yMid - 5} width={8} height={10} fill="#091124" stroke="#fbbf24" strokeWidth="1.5" />
+                <rect
+                  x={x0 - 2}
+                  y={yMid - 5}
+                  width={8}
+                  height={10}
+                  fill="#091124"
+                  stroke="#fbbf24"
+                  strokeWidth="1.5"
+                />
+                <rect
+                  x={x1 - 6}
+                  y={yMid - 5}
+                  width={8}
+                  height={10}
+                  fill="#091124"
+                  stroke="#fbbf24"
+                  strokeWidth="1.5"
+                />
                 {active && (
-                  <rect
-                    x={x0 + 6}
-                    y={yMid - 5}
-                    width={x1 - x0 - 12}
-                    height={10}
-                    fill="#ef4444"
-                    fillOpacity="0.38"
-                  />
+                  <>
+                    <rect
+                      x={x0 + 6}
+                      y={yMid - 12}
+                      width={x1 - x0 - 12}
+                      height={24}
+                      fill="#7f1d1d"
+                      fillOpacity="0.5"
+                    />
+                    <rect
+                      x={x0 + 6}
+                      y={yMid - 12}
+                      width={x1 - x0 - 12}
+                      height={4}
+                      fill={`url(#${id('danger-px')})`}
+                    />
+                    <rect
+                      x={x0 + 6}
+                      y={yMid + 8}
+                      width={x1 - x0 - 12}
+                      height={4}
+                      fill={`url(#${id('danger-px')})`}
+                    />
+                    <rect
+                      x={x0 + 6}
+                      y={yMid - 4}
+                      width={x1 - x0 - 12}
+                      height={8}
+                      fill="#ef4444"
+                    />
+                  </>
                 )}
                 <line
                   x1={x0 + 6}
                   y1={yMid}
                   x2={x1 - 6}
                   y2={yMid}
-                  stroke={active ? '#fef08a' : '#94a3b8'}
-                  strokeWidth={active ? 3 : 2}
+                  stroke={active ? '#fff1f2' : '#94a3b8'}
+                  strokeWidth={2}
                   strokeOpacity={active ? 1 : 0.45}
-                  strokeDasharray={active ? '8 4' : '4 4'}
-                  className={active ? 'animate-orbit-dash' : undefined}
+                  strokeDasharray={active ? undefined : '4 4'}
                 />
                 {active && (
                   <g>
-                    <rect x={cx(l.x) - 12} y={yMid - 20} width={24} height={12} fill="#7f1d1d" stroke="#fca5a5" strokeWidth="1.5" />
+                    <rect
+                      x={cx(l.x) - 12}
+                      y={yMid - 20}
+                      width={24}
+                      height={12}
+                      fill="#7f1d1d"
+                      stroke="#fca5a5"
+                      strokeWidth="1.5"
+                    />
                     <text
                       x={cx(l.x)}
                       y={yMid - 11}
@@ -497,7 +1146,15 @@ export const VaultBoard = ({
                 )}
                 {nextActive && !active && (
                   <g>
-                    <rect x={cx(l.x) - 16} y={yMid - 20} width={32} height={12} fill="#451a03" stroke="#fbbf24" strokeWidth="1.5" />
+                    <rect
+                      x={cx(l.x) - 16}
+                      y={yMid - 20}
+                      width={32}
+                      height={12}
+                      fill="#451a03"
+                      stroke="#fbbf24"
+                      strokeWidth="1.5"
+                    />
                     <text
                       x={cx(l.x)}
                       y={yMid - 11}
@@ -515,47 +1172,105 @@ export const VaultBoard = ({
             );
           })}
 
-          {/* Pixel Vault Door / Exit Hatch */}
-          <g pointerEvents="none" className={hasLoot ? 'animate-lock-iris' : ''}>
+          {/* A recessed exit door with a neon frame and a lit floor threshold. */}
+          <g
+            pointerEvents="none"
+            transform={`translate(${cx(floor.exit.x)}, ${cy(floor.exit.y)})`}
+            className={hasLoot ? 'animate-lock-iris' : ''}
+          >
+            <rect x="-24" y="-26" width="48" height="52" fill="#080f1d" />
             <rect
-              x={cx(floor.exit.x) - 20}
-              y={cy(floor.exit.y) - 20}
-              width={40}
-              height={40}
-              fill="#091124"
+              x="-23"
+              y="-24"
+              width="46"
+              height="48"
+              fill="none"
+              stroke={hasLoot ? '#4ade80' : '#f472b6'}
+              strokeWidth="8"
+              strokeOpacity="0.14"
             />
             <rect
-              x={cx(floor.exit.x) - 18}
-              y={cy(floor.exit.y) - 18}
-              width={36}
-              height={36}
-              fill={hasLoot ? '#14532d' : '#1e293b'}
-              stroke={hasLoot ? '#4ade80' : '#fbbf24'}
-              strokeWidth="2.5"
+              x="-20"
+              y="-21"
+              width="40"
+              height="42"
+              fill={hasLoot ? '#123b32' : '#1b2940'}
+            />
+            <rect
+              x="-24"
+              y="-26"
+              width="48"
+              height="5"
+              fill={hasLoot ? '#86efac' : '#f9a8d4'}
+            />
+            <rect
+              x="-24"
+              y="-21"
+              width="4"
+              height="43"
+              fill={hasLoot ? '#4ade80' : '#ec4899'}
+            />
+            <rect
+              x="20"
+              y="-21"
+              width="4"
+              height="43"
+              fill={hasLoot ? '#4ade80' : '#ec4899'}
+            />
+            <rect
+              x="-24"
+              y="22"
+              width="48"
+              height="4"
+              fill={hasLoot ? '#bbf7d0' : '#f9a8d4'}
             />
             {hasLoot ? (
               <>
-                <rect x={cx(floor.exit.x) - 10} y={cy(floor.exit.y) - 10} width={20} height={3} fill="#4ade80" />
-                <rect x={cx(floor.exit.x) - 7} y={cy(floor.exit.y) - 5} width={14} height={3} fill="#86efac" />
-                <rect x={cx(floor.exit.x) - 4} y={cy(floor.exit.y)} width={8} height={3} fill="#bbf7d0" />
+                <path d="M0 -17 L-10 -7 H-4 V3 H4 V-7 H10 Z" fill="#bbf7d0" />
+                <rect
+                  x="-14"
+                  y="6"
+                  width="28"
+                  height="2"
+                  fill="#4ade80"
+                  fillOpacity="0.6"
+                />
               </>
             ) : (
               <>
-                <rect x={cx(floor.exit.x) - 5} y={cy(floor.exit.y) - 12} width={10} height={6} fill="none" stroke="#fbbf24" strokeWidth="2" />
-                <rect x={cx(floor.exit.x) - 7} y={cy(floor.exit.y) - 7} width={14} height={10} fill="#fbbf24" />
-                <rect x={cx(floor.exit.x) - 2} y={cy(floor.exit.y) - 4} width={4} height={4} fill="#091124" />
+                {[-17, -10, -3, 4].map((y) => (
+                  <rect
+                    key={y}
+                    x="-16"
+                    y={y}
+                    width="32"
+                    height="3"
+                    fill="#40506b"
+                  />
+                ))}
+                <rect
+                  x="-5"
+                  y="-15"
+                  width="10"
+                  height="7"
+                  fill="#111c2d"
+                  stroke="#fbbf24"
+                  strokeWidth="2"
+                />
+                <rect x="-8" y="-9" width="16" height="12" fill="#fbbf24" />
+                <rect x="-2" y="-5" width="4" height="5" fill="#091124" />
               </>
             )}
             <text
-              x={cx(floor.exit.x)}
-              y={cy(floor.exit.y) + 14}
+              x="0"
+              y="18"
               textAnchor="middle"
               fontSize="8.5"
               fontWeight="bold"
               fontFamily="monospace"
-              fill={hasLoot ? '#86efac' : '#fbbf24'}
+              fill={hasLoot ? '#bbf7d0' : '#fbcfe8'}
             >
-              {hasLoot ? 'EXIT' : 'LOCK'}
+              EXIT
             </text>
           </g>
 
@@ -624,75 +1339,255 @@ export const VaultBoard = ({
           {/* Layer 2: 2.5D Painter's-Order Pixel Sprites (Walls, Gems, Police, Thief) */}
           {Array.from({ length: floor.size }).map((_, y) => (
             <g key={`row-${y}`} pointerEvents="none">
-              {/* 2.5D Pixel Brick Walls */}
+              {/* Connected wall tops with a short south-facing steel edge */}
               {Array.from({ length: floor.size }).map((__, x) => {
                 const p = { x, y };
                 if (!isWall(floor, p)) return null;
                 const px = padX + x * cell;
                 const py = padTop + y * cell;
+                const n = wallAt(x, y - 1);
+                const s = wallAt(x, y + 1);
+                const w = wallAt(x - 1, y);
+                const e = wallAt(x + 1, y);
+                const capTop = py - (n ? 2 : 4);
+                const capBottom = py + cell - (s ? 2 : 20);
+                const faceH = py + cell - capBottom;
                 return (
                   <g key={`wall-${x}-${y}`}>
-                    {/* Pixel ground shadow */}
-                    <rect x={px + 4} y={py + 4} width={cell - 4} height={cell} fill="#040711" fillOpacity="0.65" />
-                    {/* Vertical brick face */}
-                    <rect x={px + 2} y={py + cell - 18} width={cell - 4} height={16} fill="#1e293b" stroke="#091124" strokeWidth="2" />
-                    <rect x={px + 4} y={py + cell - 12} width={cell - 8} height={2} fill="#0f172a" />
-                    <rect x={px + 22} y={py + cell - 18} width={2} height={6} fill="#0f172a" />
-                    <rect x={px + 42} y={py + cell - 10} width={2} height={8} fill="#0f172a" />
-                    {/* Raised Top Stone Cap */}
-                    <rect x={px + 2} y={py - 8} width={cell - 4} height={cell - 10} fill="#3b4f6e" stroke="#091124" strokeWidth="2" />
-                    <rect x={px + 4} y={py - 6} width={cell - 8} height={3} fill="#64748b" />
-                    <rect x={px + 4} y={py - 6} width={3} height={cell - 14} fill="#52688a" />
-                    <rect x={px + 8} y={py - 2} width={3} height={3} fill="#94a3b8" />
-                    <rect x={px + cell - 11} y={py - 2} width={3} height={3} fill="#94a3b8" />
-                    <rect x={px + 8} y={py + cell - 25} width={3} height={3} fill="#1e293b" />
-                    <rect x={px + cell - 11} y={py + cell - 25} width={3} height={3} fill="#1e293b" />
+                    {!s && (
+                      <>
+                        <rect
+                          x={px + 4}
+                          y={py + cell - 1}
+                          width={cell - 8}
+                          height="5"
+                          fill="#040711"
+                          fillOpacity="0.5"
+                        />
+                        {/* South-facing steel face */}
+                        <rect
+                          x={px + 2}
+                          y={capBottom}
+                          width={cell - 4}
+                          height={faceH}
+                          fill="#1b2740"
+                        />
+                        <rect
+                          x={px + 2}
+                          y={capBottom}
+                          width={cell - 4}
+                          height="2"
+                          fill="#30425f"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={capBottom + 6}
+                          width={cell - 8}
+                          height="2"
+                          fill="#0c1526"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={capBottom + 12}
+                          width={cell - 8}
+                          height="2"
+                          fill="#0c1526"
+                        />
+                        <rect
+                          x={px + 18}
+                          y={capBottom + 2}
+                          width="2"
+                          height="6"
+                          fill="#0c1526"
+                        />
+                        <rect
+                          x={px + 40}
+                          y={capBottom + 8}
+                          width="2"
+                          height="6"
+                          fill="#0c1526"
+                        />
+                        <rect
+                          x={px + 10}
+                          y={capBottom + 14}
+                          width="2"
+                          height={Math.max(2, faceH - 16)}
+                          fill="#0c1526"
+                        />
+                      </>
+                    )}
+                    {/* Continuous raised top surface */}
+                    <rect
+                      x={px + 1}
+                      y={capTop}
+                      width={cell - 2}
+                      height={capBottom - capTop}
+                      fill="#3c4f6c"
+                    />
+                    <rect
+                      x={px + 1}
+                      y={capTop}
+                      width={cell - 2}
+                      height={capBottom - capTop}
+                      fill={`url(#${id('wall-brick')})`}
+                    />
+                    {!n && (
+                      <rect
+                        x={px + 1}
+                        y={capTop}
+                        width={cell - 2}
+                        height="3"
+                        fill="#7389a6"
+                      />
+                    )}
+                    {!w && (
+                      <rect
+                        x={px + 1}
+                        y={capTop}
+                        width="3"
+                        height={capBottom - capTop}
+                        fill="#5d7492"
+                      />
+                    )}
+                    {!e && (
+                      <rect
+                        x={px + cell - 4}
+                        y={capTop}
+                        width="3"
+                        height={capBottom - capTop}
+                        fill="#1c2940"
+                      />
+                    )}
+                    {!s && (
+                      <rect
+                        x={px + 1}
+                        y={capBottom - 3}
+                        width={cell - 2}
+                        height="3"
+                        fill="#1c2940"
+                      />
+                    )}
+                    {!n && !w && (
+                      <rect
+                        x={px + 5}
+                        y={capTop + 5}
+                        width="3"
+                        height="3"
+                        fill="#9db0c8"
+                      />
+                    )}
+                    {!n && !e && (
+                      <rect
+                        x={px + cell - 8}
+                        y={capTop + 5}
+                        width="3"
+                        height="3"
+                        fill="#9db0c8"
+                      />
+                    )}
+                    {!s && !w && (
+                      <rect
+                        x={px + 5}
+                        y={capBottom - 8}
+                        width="3"
+                        height="3"
+                        fill="#0e1728"
+                      />
+                    )}
+                    {!s && !e && (
+                      <rect
+                        x={px + cell - 8}
+                        y={capBottom - 8}
+                        width="3"
+                        height="3"
+                        fill="#0e1728"
+                      />
+                    )}
                   </g>
                 );
               })}
 
               {/* Pixel Diamond Loot on Row y */}
-              {!hasLoot && floor.loot.y === y && (() => {
-                const lx = cx(floor.loot.x);
-                const ly = cy(floor.loot.y);
-                return (
-                  <g>
-                    <rect x={lx - 14} y={ly + 11} width={28} height={8} fill="#040711" fillOpacity="0.7" />
-                    <rect x={lx - 12} y={ly + 10} width={24} height={6} fill="#155e75" stroke="#67e8f9" strokeWidth="1.5" />
-                    <g className="animate-gem-float">
-                      <PixelSprite
-                        grid={DIAMOND_GRID}
-                        palette={DIAMOND_PALETTE}
-                        cx={lx}
-                        cy={ly - 3}
-                        px={2.8}
+              {!hasLoot &&
+                floor.loot.y === y &&
+                (() => {
+                  const lx = cx(floor.loot.x);
+                  const ly = cy(floor.loot.y);
+                  return (
+                    <g>
+                      <rect
+                        x={lx - 14}
+                        y={ly + 11}
+                        width={28}
+                        height={8}
+                        fill="#040711"
+                        fillOpacity="0.7"
+                      />
+                      <rect
+                        x={lx - 12}
+                        y={ly + 10}
+                        width={24}
+                        height={6}
+                        fill="#155e75"
+                        stroke="#67e8f9"
+                        strokeWidth="1.5"
+                      />
+                      <g className="animate-gem-float">
+                        <PixelSprite
+                          grid={DIAMOND_GRID}
+                          palette={DIAMOND_PALETTE}
+                          cx={lx}
+                          cy={ly - 3}
+                          px={2.8}
+                        />
+                      </g>
+                      <rect
+                        x={lx + 15}
+                        y={ly - 18}
+                        width={3}
+                        height={9}
+                        fill="#ffffff"
+                      />
+                      <rect
+                        x={lx + 12}
+                        y={ly - 15}
+                        width={9}
+                        height={3}
+                        fill="#ffffff"
                       />
                     </g>
-                    <rect x={lx + 15} y={ly - 18} width={3} height={9} fill="#ffffff" />
-                    <rect x={lx + 12} y={ly - 15} width={9} height={3} fill="#ffffff" />
-                  </g>
-                );
-              })()}
+                  );
+                })()}
 
               {/* Pixel Bonus Ruby on Row y */}
-              {floor.bonus && !hasBonus && floor.bonus.y === y && (() => {
-                const rx = cx(floor.bonus.x);
-                const ry = cy(floor.bonus.y);
-                return (
-                  <g>
-                    <rect x={rx - 10} y={ry + 11} width={20} height={6} fill="#040711" fillOpacity="0.7" />
-                    <g className="animate-gem-float">
-                      <PixelSprite
-                        grid={RUBY_GRID}
-                        palette={RUBY_PALETTE}
-                        cx={rx}
-                        cy={ry}
-                        px={2.8}
+              {floor.bonus &&
+                !hasBonus &&
+                floor.bonus.y === y &&
+                (() => {
+                  const rx = cx(floor.bonus.x);
+                  const ry = cy(floor.bonus.y);
+                  return (
+                    <g>
+                      <rect
+                        x={rx - 10}
+                        y={ry + 11}
+                        width={20}
+                        height={6}
+                        fill="#040711"
+                        fillOpacity="0.7"
                       />
+                      <g className="animate-gem-float">
+                        <PixelSprite
+                          grid={RUBY_GRID}
+                          palette={RUBY_PALETTE}
+                          cx={rx}
+                          cy={ry}
+                          px={2.8}
+                        />
+                      </g>
                     </g>
-                  </g>
-                );
-              })()}
+                  );
+                })()}
 
               {/* Pixel Police Officer Characters on Row y */}
               {(guardsByRow[y] ?? []).map(({ guard: g, x, y: gyIdx }) => {
@@ -708,24 +1603,37 @@ export const VaultBoard = ({
                   );
                 return (
                   <g key={`cop-${g.id}`}>
-                    {/* Pixel foot shadow & danger outline */}
-                    <rect x={gx - 14} y={gy + 16} width={28} height={7} fill="#040711" fillOpacity="0.75" />
-                    <rect x={gx - 16} y={gy + 15} width={32} height={9} fill="none" stroke="#ef4444" strokeOpacity="0.7" strokeWidth="2" />
+                    <rect
+                      x={gx - 22}
+                      y={gy - 16}
+                      width={44}
+                      height={36}
+                      fill="#040711"
+                      fillOpacity="0.55"
+                    />
+                    <rect
+                      x={gx - 24}
+                      y={gy - 22}
+                      width={48}
+                      height={46}
+                      fill="none"
+                      stroke="#f87171"
+                      strokeOpacity="0.65"
+                      strokeWidth="2"
+                    />
 
-                    {/* Pixel Police Sprite (matching reference pixel art) */}
-                    <PixelSprite
-                      grid={COP_GRID}
-                      palette={COP_PALETTE}
+                    <TopDownCharacter
+                      kind="cop"
+                      facing={cur.dir}
                       cx={gx}
-                      cy={gy - 2}
-                      px={3}
-                      flipX={cur.dir === 'W'}
+                      cy={gy}
+                      px={2.5}
                     />
 
                     {/* Pixel Flashlight Beam Source */}
                     <rect
-                      x={gx + d.x * 16 - 3}
-                      y={gy + d.y * 12 - 3}
+                      x={gx + d.x * 24 - 3}
+                      y={gy + d.y * 24 - 3}
                       width={6}
                       height={6}
                       fill="#fef08a"
@@ -735,7 +1643,15 @@ export const VaultBoard = ({
 
                     {spottedPlayer && (
                       <g className="animate-alert-pop">
-                        <rect x={gx - 10} y={gy - 36} width={20} height={18} fill="#fbbf24" stroke="#091124" strokeWidth="2" />
+                        <rect
+                          x={gx - 10}
+                          y={gy - 36}
+                          width={20}
+                          height={18}
+                          fill="#fbbf24"
+                          stroke="#091124"
+                          strokeWidth="2"
+                        />
                         <text
                           x={gx}
                           y={gy - 22}
@@ -753,66 +1669,73 @@ export const VaultBoard = ({
                 );
               })}
 
-              {/* Pixel Masked Thief Character on Row y */}
-              {playerPos.y === y && (() => {
-                const tx = cx(playerPos.x);
-                const ty = cy(playerPos.y);
-                return (
-                  <g>
-                    {status === 'caught' && (
+              {/* Overhead thief character on row y */}
+              {playerPos.y === y &&
+                (() => {
+                  const tx = cx(playerPos.x);
+                  const ty = cy(playerPos.y);
+                  return (
+                    <g>
+                      {status === 'caught' && (
+                        <rect
+                          x={tx - 24}
+                          y={ty - 24}
+                          width={48}
+                          height={48}
+                          fill="#ef4444"
+                          fillOpacity="0.28"
+                          stroke="#ef4444"
+                          strokeWidth="3"
+                          className="animate-caught-flare"
+                        />
+                      )}
+                      {/* A gold floor marker identifies the thief in every direction. */}
                       <rect
-                        x={tx - 24}
-                        y={ty - 24}
-                        width={48}
-                        height={48}
-                        fill="#ef4444"
-                        fillOpacity="0.28"
-                        stroke="#ef4444"
-                        strokeWidth="3"
-                        className="animate-caught-flare"
+                        x={tx - 22}
+                        y={ty - 16}
+                        width={44}
+                        height={36}
+                        fill="#040711"
+                        fillOpacity="0.55"
                       />
-                    )}
-                    {/* Pixel foot shadow + bright gold active player box */}
-                    <rect x={tx - 14} y={ty + 16} width={28} height={7} fill="#040711" fillOpacity="0.75" />
-                    <rect
-                      x={tx - 17}
-                      y={ty + 14}
-                      width={34}
-                      height={10}
-                      fill="#fbbf24"
-                      fillOpacity="0.16"
-                      stroke={
-                        status === 'caught'
-                          ? '#ef4444'
-                          : status === 'cleared'
-                            ? '#4ade80'
-                            : '#fbbf24'
-                      }
-                      strokeWidth="2"
-                    />
-
-                    {/* Pixel Thief Sprite (beanie + domino mask + striped shirt) */}
-                    <PixelSprite
-                      grid={THIEF_GRID}
-                      palette={THIEF_PALETTE}
-                      cx={tx}
-                      cy={ty - 2}
-                      px={3}
-                    />
-
-                    {/* Carried Diamond indicator when looted */}
-                    {hasLoot && (
-                      <PixelSprite
-                        grid={DIAMOND_GRID}
-                        palette={DIAMOND_PALETTE}
-                        cx={tx + 17}
-                        cy={ty - 12}
-                        px={1.1}
+                      <rect
+                        x={tx - 26}
+                        y={ty - 26}
+                        width={52}
+                        height={52}
+                        fill="#fbbf24"
+                        fillOpacity="0.16"
+                        stroke={
+                          status === 'caught'
+                            ? '#ef4444'
+                            : status === 'cleared'
+                              ? '#4ade80'
+                              : '#fbbf24'
+                        }
+                        strokeWidth="2"
                       />
-                    )}
-                  </g>
-                );
-              })()}
+
+                      <TopDownCharacter
+                        kind="thief"
+                        facing={playerFacing}
+                        cx={tx}
+                        cy={ty}
+                        px={2.5}
+                      />
+
+                      {/* Carried Diamond indicator when looted */}
+                      {hasLoot && (
+                        <PixelSprite
+                          grid={DIAMOND_GRID}
+                          palette={DIAMOND_PALETTE}
+                          cx={tx + 17}
+                          cy={ty - 12}
+                          px={1.1}
+                        />
+                      )}
+                    </g>
+                  );
+                })()}
             </g>
           ))}
 
@@ -823,7 +1746,9 @@ export const VaultBoard = ({
                 const p = { x, y };
                 const wall = isWall(floor, p);
                 const canReach =
-                  status === 'playing' && !wall && isAdjacentOrSame(playerPos, p);
+                  status === 'playing' &&
+                  !wall &&
+                  isAdjacentOrSame(playerPos, p);
                 const isSlot = slotSet.has(`${x},${y}`);
                 return (
                   <rect

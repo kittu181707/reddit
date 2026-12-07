@@ -1,7 +1,14 @@
 import './index.css';
 
 import { showToast } from '@devvit/web/client';
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import type {
   CompleteRunResponse,
@@ -171,9 +178,7 @@ export const App = () => {
 
   const heist: DailyHeist = initData.heist;
   const activeFloor: FloorConfig =
-    screen === 'raid' && activeRaid
-      ? activeRaid.floor
-      : heist.floors[floorIdx];
+    screen === 'raid' && activeRaid ? activeRaid.floor : heist.floors[floorIdx];
 
   const currentPlayState =
     screen === 'raid' && raidState ? raidState : playState;
@@ -238,30 +243,27 @@ export const App = () => {
     setTimeout(() => setCaughtBannerVisible(true), 350);
   }, []);
 
-  const markHintSeen = useCallback(
-    (hint: HintKind) => {
-      setHintsSeen((prev) => {
-        if (prev[hint]) return prev;
-        return { ...prev, [hint]: true };
-      });
-      void fetch('/api/hint-seen', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hint }),
+  const markHintSeen = useCallback((hint: HintKind) => {
+    setHintsSeen((prev) => {
+      if (prev[hint]) return prev;
+      return { ...prev, [hint]: true };
+    });
+    void fetch('/api/hint-seen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hint }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: unknown) => {
+        if (json && typeof json === 'object' && 'hintsSeen' in json) {
+          const parsed = json as HintSeenResponse;
+          if (parsed.ok) setHintsSeen(parsed.hintsSeen);
+        }
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((json: unknown) => {
-          if (json && typeof json === 'object' && 'hintsSeen' in json) {
-            const parsed = json as HintSeenResponse;
-            if (parsed.ok) setHintsSeen(parsed.hintsSeen);
-          }
-        })
-        .catch(() => {
-          // best-effort Redis persistence
-        });
-    },
-    []
-  );
+      .catch(() => {
+        // best-effort Redis persistence
+      });
+  }, []);
 
   const finishHeist = useCallback(
     async (finalOutcomes: FloorOutcome[]) => {
@@ -743,7 +745,9 @@ export const App = () => {
                 ? 'px-btn--gold font-bold'
                 : 'px-btn--ghost text-[#D4A843]'
             }`}
-            title={screen === 'raid' ? 'Return to Daily Heist' : 'Open Raid Queue'}
+            title={
+              screen === 'raid' ? 'Return to Daily Heist' : 'Open Raid Queue'
+            }
           >
             {screen === 'raid' ? 'DAILY' : 'RAID'}
           </button>
@@ -758,7 +762,11 @@ export const App = () => {
             title="Cycle audio: full score, SFX only, muted"
             aria-label={`Audio mode: ${audioMode}`}
           >
-            {audioMode === 'full' ? '♪ ON' : audioMode === 'sfx' ? '♪ SFX' : 'MUTE'}
+            {audioMode === 'full'
+              ? '♪ ON'
+              : audioMode === 'sfx'
+                ? '♪ SFX'
+                : 'MUTE'}
           </button>
           {(screen === 'play' || (screen === 'raid' && activeRaid)) && (
             <button
@@ -785,7 +793,8 @@ export const App = () => {
             {/* Floor HUD */}
             <div className="px-panel flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 text-[10px] font-mono">
               <span>
-                FLOOR <strong className="text-[#D4A843]">{floorIdx + 1}/3</strong>
+                FLOOR{' '}
+                <strong className="text-[#D4A843]">{floorIdx + 1}/3</strong>
               </span>
               <span>
                 MOVES{' '}
@@ -802,9 +811,7 @@ export const App = () => {
                 type="button"
                 onClick={() => setShowGhost((g) => !g)}
                 className={`px-btn min-h-[30px] px-2 py-0.5 text-[9px] ${
-                  showGhost
-                    ? 'px-btn--gold'
-                    : 'px-btn--ghost text-[#F5EBD6]/70'
+                  showGhost ? 'px-btn--gold' : 'px-btn--ghost text-[#F5EBD6]/70'
                 }`}
               >
                 GHOST
@@ -968,7 +975,9 @@ export const App = () => {
                     <p className="px-label text-[9px] text-[#D4A843]">
                       Curated Queue
                     </p>
-                    <h2 className="px-title text-base font-bold">Raid 3 Vaults</h2>
+                    <h2 className="px-title text-base font-bold">
+                      Raid 3 Vaults
+                    </h2>
                   </div>
                   <button
                     type="button"
@@ -1074,10 +1083,12 @@ export const App = () => {
                   <VaultBoard
                     floor={activeRaid.floor}
                     playerPos={raidState.pos}
+                    playerRoute={raidState.route}
                     turn={raidState.turn}
                     hasLoot={raidState.hasLoot}
                     hasBonus={raidState.hasBonus}
                     status={raidState.status}
+                    caughtBy={raidState.caughtBy}
                     showGhost={raidShowGhost}
                     onCellTap={handleCellTap}
                   />
