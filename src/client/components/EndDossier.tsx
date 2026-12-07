@@ -175,7 +175,7 @@ export const EndDossier = ({
   };
 
   return (
-    <div className="w-full max-w-[380px] mx-auto px-3 py-3 flex flex-col gap-3">
+    <div className="w-full max-w-[560px] mx-auto px-3 py-3 flex flex-col gap-3">
       {/* Main Dossier Card */}
       <div className="rounded-lg border-2 border-[#D4A843]/75 bg-[#0D2034] p-3.5 shadow-xl">
         <div className="flex items-start justify-between gap-2 border-b border-[#F5EBD6]/15 pb-3">

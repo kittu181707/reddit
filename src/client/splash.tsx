@@ -4,6 +4,17 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse } from '../shared/api';
+import { PixelSprite } from './components/PixelSprites';
+import {
+  COP_GRID,
+  COP_PALETTE,
+  DIAMOND_GRID,
+  DIAMOND_PALETTE,
+  RUBY_GRID,
+  RUBY_PALETTE,
+  THIEF_GRID,
+  THIEF_PALETTE,
+} from './components/pixelData';
 
 export const Splash = () => {
   const [data, setData] = useState<InitResponse | null>(null);
@@ -39,21 +50,22 @@ export const Splash = () => {
 
   return (
     <div className="blueprint-paper flex flex-col items-center justify-between min-h-screen w-full px-4 py-4 text-[#F5EBD6] select-none">
-      <div className="w-full max-w-sm flex items-center justify-between gap-2 text-xs font-mono tracking-wider uppercase text-[#D4A843]">
-        <span className="border border-[#D4A843]/55 px-2.5 py-1 rounded-sm bg-[#091828]/85">
+      <div className="w-full max-w-md flex items-center justify-between gap-2 text-xs font-mono tracking-wider uppercase text-[#D4A843]">
+        <span className="border-2 border-[#fbbf24]/70 px-2.5 py-1 bg-[#090e1c]/90">
           {caseStr}
         </span>
         <span className="text-[#F5EBD6]/90 truncate">{modLabel}</span>
       </div>
 
       <div className="flex flex-col items-center gap-3 my-2">
-        <div className="vault-frame relative w-36 h-36 rounded-lg p-1.5 overflow-hidden">
-          <div className="relative h-full w-full overflow-hidden rounded-md">
+        <div className="pixel-frame relative w-48 h-48 sm:w-56 sm:h-56 p-1 overflow-hidden">
+          <div className="relative h-full w-full overflow-hidden bg-[#080d1a]">
             <svg
               viewBox="0 0 120 120"
               className="block w-full h-full"
+              shapeRendering="crispEdges"
               role="img"
-              aria-label="Animated Vaultline blueprint floor preview"
+              aria-label="Animated Vaultline pixel heist preview"
             >
               <defs>
                 <radialGradient id="splash-bg" cx="50%" cy="35%" r="80%">
@@ -236,15 +248,16 @@ export const Splash = () => {
               <circle cx="41" cy="20" r="1.6" fill="#d4a843" />
               <circle cx="59" cy="20" r="1.6" fill="#d4a843" />
 
-              {/* Police Officer Sprite */}
+              {/* Police Officer Pixel Sprite */}
               <g>
-                <ellipse cx="60" cy="67" rx="6" ry="2.2" fill="#020617" fillOpacity="0.65" />
-                <rect x="55.5" y="57.5" width="9" height="8" rx="2" fill="#1d4ed8" stroke="#0f172a" strokeWidth="0.8" />
-                <circle cx="62" cy="60.5" r="1.1" fill="#fbbf24" />
-                <circle cx="60" cy="54" r="3.8" fill="#fed7aa" stroke="#0f172a" strokeWidth="0.8" />
-                <path d="M55.2 52.5 Q60 48 64.8 52.5 L63.8 54 H56.2 Z" fill="#1d4ed8" stroke="#0f172a" strokeWidth="0.7" />
-                <path d="M56 53.5 Q61 55 64 53.5 Z" fill="#090d16" />
-                <circle cx="60.8" cy="51.6" r="1" fill="#fbbf24" />
+                <rect x="55" y="66" width="10" height="3" fill="#040711" fillOpacity="0.7" />
+                <PixelSprite
+                  grid={COP_GRID}
+                  palette={COP_PALETTE}
+                  cx={60}
+                  cy={60}
+                  px={1.15}
+                />
               </g>
 
               {/* Route path */}
@@ -257,34 +270,25 @@ export const Splash = () => {
                 strokeOpacity="0.85"
               />
 
-              {/* Real Cut Diamond */}
-              <g className="animate-glint" filter="url(#splash-glow)">
-                <polygon
-                  points="55,25 65,25 69,30 51,30"
-                  fill="#cffafe"
-                  stroke="#ecfeff"
-                  strokeWidth="0.8"
-                />
-                <polygon
-                  points="51,30 69,30 60,39"
-                  fill="#22d3ee"
-                  stroke="#a5f3fc"
-                  strokeWidth="0.8"
-                />
-                <polygon
-                  points="56.5,25 63.5,25 64.5,30 55.5,30"
-                  fill="#ffffff"
-                  fillOpacity="0.55"
+              {/* Pixel Cut Diamond */}
+              <g className="animate-glint">
+                <PixelSprite
+                  grid={DIAMOND_GRID}
+                  palette={DIAMOND_PALETTE}
+                  cx={60}
+                  cy={32}
+                  px={1.1}
                 />
               </g>
 
-              {/* Ruby */}
+              {/* Pixel Ruby */}
               <g className="animate-glint">
-                <polygon
-                  points="93,87 99,87 102,91 96,97 90,91"
-                  fill="#fb7185"
-                  stroke="#ffe4e6"
-                  strokeWidth="0.8"
+                <PixelSprite
+                  grid={RUBY_GRID}
+                  palette={RUBY_PALETTE}
+                  cx={96}
+                  cy={92}
+                  px={1.1}
                 />
               </g>
 
@@ -295,7 +299,6 @@ export const Splash = () => {
                   y="13"
                   width="14"
                   height="14"
-                  rx="2.5"
                   fill="#14532d"
                   stroke="#4ade80"
                   strokeWidth="1.4"
@@ -310,19 +313,18 @@ export const Splash = () => {
                 />
               </g>
 
-              {/* Animated Masked Thief */}
+              {/* Animated Pixel Thief */}
               <g className="animate-splash-thief">
-                <ellipse cx="20" cy="107" rx="6" ry="2.2" fill="#020617" fillOpacity="0.7" />
-                <ellipse cx="24" cy="100" rx="2.6" ry="3.8" fill="#92400e" stroke="#0f172a" strokeWidth="0.7" />
-                <rect x="15.5" y="97.5" width="9" height="8" rx="2" fill="#334155" stroke="#020617" strokeWidth="0.8" />
-                <circle cx="20" cy="94" r="3.8" fill="#fde68a" stroke="#090d16" strokeWidth="0.8" />
-                <path d="M16.2 93 Q20 88.5 23.8 93 Z" fill="#0f172a" />
-                <rect x="16.5" y="92.8" width="7" height="2.4" rx="1" fill="#020617" />
-                <circle cx="18.6" cy="94" r="0.7" fill="#ffffff" />
-                <circle cx="21.4" cy="94" r="0.7" fill="#ffffff" />
+                <rect x="15" y="106" width="10" height="3" fill="#040711" fillOpacity="0.7" />
+                <PixelSprite
+                  grid={THIEF_GRID}
+                  palette={THIEF_PALETTE}
+                  cx={20}
+                  cy={100}
+                  px={1.15}
+                />
               </g>
             </svg>
-            <div className="vault-scan pointer-events-none absolute inset-0" />
           </div>
         </div>
 
@@ -353,7 +355,7 @@ export const Splash = () => {
         )}
       </div>
 
-      <div className="w-full max-w-sm flex flex-col items-center gap-2">
+      <div className="w-full max-w-md flex flex-col items-center gap-2">
         <button
           type="button"
           onClick={(e) => {

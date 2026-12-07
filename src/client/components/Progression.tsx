@@ -37,7 +37,7 @@ export const ProgressionPanel = ({
       aria-label="Agent progression"
     >
       <div
-        className="my-2 w-full max-w-[360px] overflow-hidden rounded-lg border-2 border-[#D4A843]/70 bg-[#0D2034] shadow-2xl"
+        className="my-2 w-full max-w-[440px] overflow-hidden rounded border-2 border-[#fbbf24]/80 bg-[#0D2034] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[#F5EBD6]/15 px-3 py-2.5">

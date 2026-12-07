@@ -244,6 +244,15 @@
     0 0 26px rgba(42, 161, 152, 0.08);
 }
 
+.pixel-frame {
+  background-color: #141d31;
+  border: 3px solid #fbbf24;
+  box-shadow:
+    0 6px 0 #040711,
+    0 16px 36px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 2px #091124;
+}
+
 .vault-scan {
   background-image: linear-gradient(
     to bottom,

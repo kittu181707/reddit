@@ -200,7 +200,7 @@ export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
   const hazardCount = lasers.length + guards.length;
 
   return (
-    <div className="w-full max-w-[380px] mx-auto px-3 py-3 flex flex-col gap-2.5">
+    <div className="w-full max-w-[560px] mx-auto px-3 py-3 flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <p className="text-xs font-mono tracking-widest text-[#D4A843] uppercase">

@@ -700,7 +700,7 @@ export const App = () => {
   return (
     <div className="blueprint-paper min-h-screen w-full text-[#F5EBD6] flex flex-col">
       {/* Compact Header */}
-      <header className="w-full max-w-[380px] mx-auto px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
+      <header className="w-full max-w-[560px] mx-auto px-3 pt-3 pb-1 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-black tracking-widest text-[#D4A843]">
@@ -778,7 +778,7 @@ export const App = () => {
         {screen === 'play' && (
           <div
             key={`unroll-${floorIdx}-${activeFloor.motifId}`}
-            className={`animate-blueprint-unroll w-full max-w-[380px] mx-auto px-3 py-1 flex flex-col gap-2 ${
+            className={`animate-blueprint-unroll w-full max-w-[560px] mx-auto px-3 py-1 flex flex-col gap-2.5 ${
               shaking ? 'animate-shake' : ''
             }`}
           >
@@ -960,7 +960,7 @@ export const App = () => {
         )}
 
         {screen === 'raid' && (
-          <div className="w-full max-w-[380px] mx-auto px-3 py-2 flex flex-col gap-2.5">
+          <div className="w-full max-w-[560px] mx-auto px-3 py-2 flex flex-col gap-2.5">
             {!activeRaid ? (
               <>
                 <div className="flex items-center justify-between">
