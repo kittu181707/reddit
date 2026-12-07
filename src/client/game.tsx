@@ -688,7 +688,7 @@ export const App = () => {
     playHintText = 'Diamond secured — slip into the green EXIT.';
   } else if (floorIdx === 0 && playState.turn === 0 && !hintsSeen.cone) {
     playHintText =
-      'Tap the pulsing square to make your first move. Avoid guard stripes.';
+      'Tap the glowing tile to move your thief. Avoid police sightlines.';
   } else if (activeFloor.lasers.length > 0 && !hintsSeen.laser) {
     playHintText =
       'Dashed lasers cycle every beat — watch NEXT before crossing.';
@@ -847,7 +847,7 @@ export const App = () => {
                   <div className="text-xs font-bold text-[#E85D3F] uppercase">
                     {playState.caughtBy === 'laser'
                       ? 'Tripped Security Laser'
-                      : 'Spotted by Guard'}
+                      : 'Caught by Police'}
                   </div>
                   <div className="text-xs text-[#F5EBD6]/80">
                     Retry this floor or file your dossier.

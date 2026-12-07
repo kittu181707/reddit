@@ -8,7 +8,7 @@ import {
   isWall,
   samePoint,
 } from '../../shared/engine';
-import type { FloorConfig, Point } from '../../shared/types';
+import type { Direction, FloorConfig, Point } from '../../shared/types';
 
 type VaultBoardProps = {
   floor: FloorConfig;
@@ -25,6 +25,13 @@ type VaultBoardProps = {
   selectedSlot?: Point | null;
   interactive?: boolean;
   onCellTap: (p: Point) => void;
+};
+
+const DIR_OFFSET: Record<Direction, { dx: number; dy: number }> = {
+  N: { dx: 0, dy: -1 },
+  E: { dx: 1, dy: 0 },
+  S: { dx: 0, dy: 1 },
+  W: { dx: -1, dy: 0 },
 };
 
 export const VaultBoard = ({
@@ -44,18 +51,21 @@ export const VaultBoard = ({
   onCellTap,
 }: VaultBoardProps) => {
   const cell = 56;
-  const pad = 10;
+  const padX = 10;
+  const padTop = 18;
+  const padBottom = 10;
   const boardPx = floor.size * cell;
-  const totalPx = boardPx + pad * 2;
+  const totalW = boardPx + padX * 2;
+  const totalH = boardPx + padTop + padBottom;
 
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const id = (name: string) => `vl-${uid}-${name}`;
 
-  const cx = (x: number) => pad + x * cell + cell / 2;
-  const cy = (y: number) => pad + y * cell + cell / 2;
+  const cx = (x: number) => padX + x * cell + cell / 2;
+  const cy = (y: number) => padTop + y * cell + cell / 2;
 
-  // Collect all active guard vision tiles for shading
+  // Collect all active guard vision tiles for high-contrast diagonal striping
   const visionSet = new Set<string>();
   for (const g of floor.guards) {
     for (const t of getGuardVisionTiles(floor, g, turn)) {
@@ -67,7 +77,7 @@ export const VaultBoard = ({
     (highlightSlots ?? []).map((s) => `${s.x},${s.y}`)
   );
 
-  // Pre-compute cone geometry so the defs and the rendered cones line up.
+  // Guard flashlight beam wedges
   const coneGeometry = floor.guards.map((guard) => {
     const visionTiles = getGuardVisionTiles(floor, guard, turn);
     if (visionTiles.length <= 1) return null;
@@ -77,8 +87,8 @@ export const VaultBoard = ({
     const last = visionTiles[visionTiles.length - 1]!;
     const gx = cx(cur.x);
     const gy = cy(cur.y);
-    const ox = gx + d.x * 6;
-    const oy = gy + d.y * 6;
+    const ox = gx + d.x * 7;
+    const oy = gy + d.y * 7;
     const fx = cx(last.x) + d.x * (cell / 2 - 4);
     const fy = cy(last.y) + d.y * (cell / 2 - 4);
     return {
@@ -87,107 +97,132 @@ export const VaultBoard = ({
       gy,
       fx,
       fy,
-      p1: `${ox + perp.x * 6},${oy + perp.y * 6}`,
-      p2: `${fx + perp.x * 22},${fy + perp.y * 22}`,
-      p3: `${fx - perp.x * 22},${fy - perp.y * 22}`,
-      p4: `${ox - perp.x * 6},${oy - perp.y * 6}`,
+      p1: `${ox + perp.x * 7},${oy + perp.y * 7}`,
+      p2: `${fx + perp.x * 23},${fy + perp.y * 23}`,
+      p3: `${fx - perp.x * 23},${fy - perp.y * 23}`,
+      p4: `${ox - perp.x * 7},${oy - perp.y * 7}`,
     };
   });
+
+  // Index guards by current row for clean 2.5D painter's-order rendering
+  const guardsByRow = Array.from({ length: floor.size }, () =>
+    [] as Array<{ guard: (typeof floor.guards)[number]; x: number; y: number }>
+  );
+  for (const g of floor.guards) {
+    const cur = getGuardFrame(g, turn);
+    const row = guardsByRow[cur.y];
+    if (row) row.push({ guard: g, x: cur.x, y: cur.y });
+  }
 
   return (
     <div className="vault-frame w-full max-w-[360px] mx-auto select-none rounded-xl p-[3px]">
       <div className="relative overflow-hidden rounded-[9px]">
         <svg
-          viewBox={`0 0 ${totalPx} ${totalPx}`}
+          viewBox={`0 0 ${totalW} ${totalH}`}
           className="block w-full h-auto touch-manipulation"
           role="img"
           aria-label={`Vault floor ${floor.floorIndex}: ${floor.title}`}
         >
           <defs>
-            <radialGradient id={id('backdrop')} cx="50%" cy="40%" r="78%">
-              <stop offset="0%" stopColor="#16344f" />
-              <stop offset="58%" stopColor="#0a1a2b" />
-              <stop offset="100%" stopColor="#05101c" />
+            <radialGradient id={id('backdrop')} cx="50%" cy="35%" r="80%">
+              <stop offset="0%" stopColor="#1b2642" />
+              <stop offset="60%" stopColor="#0e1526" />
+              <stop offset="100%" stopColor="#070b15" />
             </radialGradient>
             <linearGradient id={id('floor-a')} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#17344e" />
-              <stop offset="100%" stopColor="#0d2033" />
+              <stop offset="0%" stopColor="#232f4b" />
+              <stop offset="100%" stopColor="#182238" />
             </linearGradient>
             <linearGradient id={id('floor-b')} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#142e46" />
-              <stop offset="100%" stopColor="#0b1d2f" />
+              <stop offset="0%" stopColor="#1d2842" />
+              <stop offset="100%" stopColor="#141d31" />
             </linearGradient>
-            <linearGradient id={id('wall')} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#31536f" />
-              <stop offset="55%" stopColor="#1b3854" />
-              <stop offset="100%" stopColor="#10263c" />
+            <linearGradient id={id('wall-top')} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#465c7d" />
+              <stop offset="100%" stopColor="#2b3d59" />
             </linearGradient>
-            <linearGradient id={id('player')} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fff8e7" />
-              <stop offset="55%" stopColor="#f0d48a" />
-              <stop offset="100%" stopColor="#c79b35" />
+            <linearGradient id={id('wall-front')} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#223047" />
+              <stop offset="100%" stopColor="#131c2e" />
             </linearGradient>
-            <radialGradient id={id('guard')} cx="35%" cy="30%" r="80%">
-              <stop offset="0%" stopColor="#fdba74" />
-              <stop offset="45%" stopColor="#e85d3f" />
-              <stop offset="100%" stopColor="#991b1b" />
-            </radialGradient>
-            <radialGradient id={id('loot')} cx="35%" cy="30%" r="80%">
-              <stop offset="0%" stopColor="#ecfeff" />
-              <stop offset="45%" stopColor="#67e8f9" />
+            <linearGradient id={id('cop-uniform')} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2563eb" />
+              <stop offset="100%" stopColor="#1e3a8a" />
+            </linearGradient>
+            <linearGradient id={id('thief-hood')} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#334155" />
+              <stop offset="100%" stopColor="#0f172a" />
+            </linearGradient>
+            <linearGradient id={id('diamond-crown')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="45%" stopColor="#a5f3fc" />
+              <stop offset="100%" stopColor="#22d3ee" />
+            </linearGradient>
+            <linearGradient id={id('diamond-pavilion')} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#67e8f9" />
+              <stop offset="55%" stopColor="#06b6d4" />
               <stop offset="100%" stopColor="#0e7490" />
-            </radialGradient>
-            <radialGradient id={id('ruby')} cx="35%" cy="30%" r="80%">
+            </linearGradient>
+            <linearGradient id={id('ruby-cut')} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#ffe4e6" />
               <stop offset="45%" stopColor="#fb7185" />
-              <stop offset="100%" stopColor="#9f1239" />
-            </radialGradient>
+              <stop offset="100%" stopColor="#be123c" />
+            </linearGradient>
+
+            {/* Bold diagonal red/orange hazard stripes matching stealth-tactics reference */}
             <pattern
-              id={id('hatch')}
-              width="9"
-              height="9"
+              id={id('danger-stripes')}
+              width="10"
+              height="10"
               patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
+              patternTransform="rotate(-45)"
             >
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="9"
-                stroke="#f5ebd6"
-                strokeOpacity="0.16"
-                strokeWidth="1.8"
+              <rect width="10" height="10" fill="#ef4444" fillOpacity="0.16" />
+              <rect
+                x="0"
+                y="0"
+                width="4.5"
+                height="10"
+                fill="#f97316"
+                fillOpacity="0.48"
               />
             </pattern>
+
             <pattern
-              id={id('scan')}
-              width="5"
-              height="5"
+              id={id('wall-brick')}
+              width="14"
+              height="10"
               patternUnits="userSpaceOnUse"
             >
               <line
                 x1="0"
-                y1="0.5"
-                x2="5"
-                y2="0.5"
-                stroke="#67e8f9"
-                strokeOpacity="0.05"
+                y1="5"
+                x2="14"
+                y2="5"
+                stroke="#0b1120"
+                strokeOpacity="0.4"
+                strokeWidth="1"
+              />
+              <line
+                x1="7"
+                y1="0"
+                x2="7"
+                y2="5"
+                stroke="#0b1120"
+                strokeOpacity="0.35"
+                strokeWidth="1"
+              />
+              <line
+                x1="0"
+                y1="5"
+                x2="0"
+                y2="10"
+                stroke="#0b1120"
+                strokeOpacity="0.35"
                 strokeWidth="1"
               />
             </pattern>
-            <filter
-              id={id('glow-gold')}
-              x="-80%"
-              y="-80%"
-              width="260%"
-              height="260%"
-            >
-              <feGaussianBlur stdDeviation="3" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
+
             <filter
               id={id('glow-cyan')}
               x="-80%"
@@ -195,7 +230,20 @@ export const VaultBoard = ({
               width="260%"
               height="260%"
             >
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feGaussianBlur stdDeviation="3.4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter
+              id={id('glow-gold')}
+              x="-80%"
+              y="-80%"
+              width="260%"
+              height="260%"
+            >
+              <feGaussianBlur stdDeviation="2.6" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -227,6 +275,7 @@ export const VaultBoard = ({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+
             {coneGeometry.map((cone, i) =>
               cone ? (
                 <linearGradient
@@ -238,55 +287,37 @@ export const VaultBoard = ({
                   x2={cone.fx}
                   y2={cone.fy}
                 >
-                  <stop offset="0%" stopColor="#f97316" stopOpacity="0.48" />
-                  <stop offset="58%" stopColor="#e85d3f" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#e85d3f" stopOpacity="0.03" />
+                  <stop offset="0%" stopColor="#fde047" stopOpacity="0.32" />
+                  <stop offset="55%" stopColor="#f97316" stopOpacity="0.18" />
+                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0.04" />
                 </linearGradient>
               ) : null
             )}
           </defs>
 
-          {/* Backdrop */}
+          {/* Museum Vault Room Backdrop */}
           <rect
             x="0"
             y="0"
-            width={totalPx}
-            height={totalPx}
+            width={totalW}
+            height={totalH}
             fill={`url(#${id('backdrop')})`}
           />
-          <rect
-            x="0"
-            y="0"
-            width={totalPx}
-            height={totalPx}
-            fill={`url(#${id('scan')})`}
-          />
 
-          {/* Frame */}
+          {/* Outer Blueprint / Gallery Trim */}
           <rect
             x="2.5"
             y="2.5"
-            width={totalPx - 5}
-            height={totalPx - 5}
+            width={totalW - 5}
+            height={totalH - 5}
             rx="8"
             fill="none"
             stroke="#d4a843"
-            strokeOpacity="0.4"
-            strokeWidth="1.2"
-          />
-          <rect
-            x="7"
-            y="7"
-            width={totalPx - 14}
-            height={totalPx - 14}
-            rx="5"
-            fill="none"
-            stroke="#f5ebd6"
-            strokeOpacity="0.1"
-            strokeDasharray="4 5"
+            strokeOpacity="0.45"
+            strokeWidth="1.3"
           />
 
-          {/* Grid cells */}
+          {/* Layer 1: Floor Tiles & Hazard Stripes */}
           {Array.from({ length: floor.size }).map((_, y) =>
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
@@ -304,110 +335,70 @@ export const VaultBoard = ({
                 selectedSlot !== null &&
                 samePoint(selectedSlot, p);
 
-              const px = pad + x * cell;
-              const py = pad + y * cell;
+              const px = padX + x * cell;
+              const py = padTop + y * cell;
               const parity = (x + y) % 2 === 0;
 
               return (
-                <g
-                  key={`${x}-${y}`}
-                  onClick={() => {
-                    if (interactive) onCellTap(p);
-                  }}
-                  className={
-                    interactive && (canReach || isSlot)
-                      ? 'cursor-pointer'
-                      : 'cursor-default'
-                  }
-                >
+                <g key={`tile-${x}-${y}`} pointerEvents="none">
+                  {/* Flagstone Tile */}
                   <rect
-                    x={px + 2}
-                    y={py + 2}
-                    width={cell - 4}
-                    height={cell - 4}
-                    rx={6}
-                    fill={
-                      wall
-                        ? `url(#${id('wall')})`
-                        : `url(#${id(parity ? 'floor-a' : 'floor-b')})`
-                    }
-                    stroke={wall ? '#41637f' : '#2c4b68'}
-                    strokeOpacity={wall ? 0.6 : 0.4}
+                    x={px + 1.5}
+                    y={py + 1.5}
+                    width={cell - 3}
+                    height={cell - 3}
+                    rx={5}
+                    fill={`url(#${id(parity ? 'floor-a' : 'floor-b')})`}
+                    stroke="#33456b"
+                    strokeOpacity="0.55"
                     strokeWidth="1"
                   />
-
-                  {/* Plate bevel */}
+                  {/* Subtle stone inlay bevel & corner studs */}
                   {!wall && (
-                    <path
-                      d={`M${px + 7} ${py + 4.5} H${px + cell - 7}`}
-                      stroke="#f5ebd6"
-                      strokeOpacity="0.09"
-                      strokeWidth="1"
-                    />
-                  )}
-
-                  {/* Wall texture + rivets */}
-                  {wall && (
                     <>
                       <rect
-                        x={px + 2}
-                        y={py + 2}
-                        width={cell - 4}
-                        height={cell - 4}
-                        rx={6}
-                        fill={`url(#${id('hatch')})`}
+                        x={px + 4.5}
+                        y={py + 4.5}
+                        width={cell - 9}
+                        height={cell - 9}
+                        rx={3.5}
+                        fill="none"
+                        stroke="#94a3b8"
+                        strokeOpacity="0.1"
+                        strokeWidth="0.8"
                       />
-                      <path
-                        d={`M${px + 7} ${py + 5.5} H${px + cell - 7}`}
-                        stroke="#f5ebd6"
-                        strokeOpacity="0.22"
-                        strokeWidth="1.2"
-                      />
-                      <circle
-                        cx={px + 8}
-                        cy={py + 9}
-                        r="1.3"
-                        fill="#f5ebd6"
-                        fillOpacity="0.28"
-                      />
-                      <circle
-                        cx={px + cell - 8}
-                        cy={py + 9}
-                        r="1.3"
-                        fill="#f5ebd6"
-                        fillOpacity="0.28"
-                      />
+                      <circle cx={px + 6} cy={py + 6} r="0.9" fill="#94a3b8" fillOpacity="0.22" />
+                      <circle cx={px + cell - 6} cy={py + 6} r="0.9" fill="#94a3b8" fillOpacity="0.22" />
                     </>
                   )}
 
-                  {/* Guard vision tint */}
+                  {/* Police Vision Hazard Stripes */}
                   {inVision && !wall && (
                     <rect
                       x={px + 2}
                       y={py + 2}
                       width={cell - 4}
                       height={cell - 4}
-                      rx={6}
-                      fill="#e85d3f"
-                      fillOpacity="0.12"
-                      stroke="#e85d3f"
-                      strokeOpacity="0.32"
-                      strokeWidth="1"
+                      rx={4.5}
+                      fill={`url(#${id('danger-stripes')})`}
+                      stroke="#ef4444"
+                      strokeOpacity="0.65"
+                      strokeWidth="1.2"
                     />
                   )}
 
-                  {/* Trap placement slot */}
+                  {/* Trap Placement Slot */}
                   {isSlot && (
-                    <g pointerEvents="none">
+                    <g>
                       <circle
                         cx={cx(x)}
                         cy={cy(y)}
-                        r="10"
+                        r="11"
                         fill="#2aa198"
-                        fillOpacity="0.08"
+                        fillOpacity="0.12"
                         stroke={isSelectedSlot ? '#d4a843' : '#2aa198'}
-                        strokeOpacity="0.9"
-                        strokeWidth="1.4"
+                        strokeOpacity="0.95"
+                        strokeWidth="1.6"
                         strokeDasharray="3 3"
                       />
                       <path
@@ -418,71 +409,71 @@ export const VaultBoard = ({
                         <circle
                           cx={cx(x)}
                           cy={cy(y)}
-                          r="15"
+                          r="16"
                           fill="none"
                           stroke="#d4a843"
                           strokeWidth="2"
-                          strokeOpacity="0.85"
                         />
                       )}
                     </g>
                   )}
 
-                  {/* Valid next move high-contrast mobile tap brackets */}
+                  {/* Glowing Cyan-White Reachable Tile Brackets (Reference Inspired) */}
                   {canReach && !isWaitTile && !highlightSlots && (
-                    <g className="vault-reach" pointerEvents="none">
-                      <rect
-                        x={px + 5}
-                        y={py + 5}
-                        width={cell - 10}
-                        height={cell - 10}
-                        rx={5}
-                        fill="#d4a843"
-                        fillOpacity="0.07"
-                        stroke="#d4a843"
-                        strokeOpacity="0.62"
-                        strokeDasharray="5 4"
-                        strokeWidth="1.3"
-                      />
-                      <circle
-                        cx={cx(x)}
-                        cy={cy(y)}
-                        r="1.8"
-                        fill="#d4a843"
-                        fillOpacity="0.85"
-                      />
-                    </g>
-                  )}
-
-                  {/* First-move pulsing guide ring */}
-                  {pulseTile &&
-                    samePoint(pulseTile, p) &&
-                    status === 'playing' && (
+                    <g className="vault-reach">
                       <rect
                         x={px + 4}
                         y={py + 4}
                         width={cell - 8}
                         height={cell - 8}
                         rx={5}
-                        fill="#d4a843"
-                        fillOpacity="0.18"
-                        stroke="#d4a843"
-                        strokeWidth="2.4"
+                        fill="#67e8f9"
+                        fillOpacity="0.08"
+                        stroke="#a5f3fc"
+                        strokeOpacity="0.72"
+                        strokeWidth="1.6"
+                      />
+                      {/* Corner bracket accents */}
+                      <path
+                        d={`M${px + 6} ${py + 12} V${py + 6} H${px + 12} M${px + cell - 12} ${py + 6} H${px + cell - 6} V${py + 12} M${px + 6} ${py + cell - 12} V${py + cell - 6} H${px + 12} M${px + cell - 12} ${py + cell - 6} H${px + cell - 6} V${py + cell - 12}`}
+                        fill="none"
+                        stroke="#ecfeff"
+                        strokeOpacity="0.9"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  )}
+
+                  {/* First-Move Pulsing Guide */}
+                  {pulseTile &&
+                    samePoint(pulseTile, p) &&
+                    status === 'playing' && (
+                      <rect
+                        x={px + 3.5}
+                        y={py + 3.5}
+                        width={cell - 7}
+                        height={cell - 7}
+                        rx={5}
+                        fill="#fbbf24"
+                        fillOpacity="0.2"
+                        stroke="#fbbf24"
+                        strokeWidth="2.6"
                         className="animate-pulse"
                       />
                     )}
 
-                  {/* Self wait-1-turn tap ring */}
+                  {/* Self Wait-1-Turn Ring */}
                   {canReach && isWaitTile && !highlightSlots && (
                     <circle
                       cx={cx(x)}
-                      cy={cy(y)}
-                      r={20}
+                      cy={cy(y) + 12}
+                      r={16}
                       fill="none"
-                      stroke="#d4a843"
-                      strokeOpacity="0.5"
+                      stroke="#fbbf24"
+                      strokeOpacity="0.65"
                       strokeDasharray="3 3"
-                      strokeWidth="1.3"
+                      strokeWidth="1.5"
                     />
                   )}
                 </g>
@@ -490,7 +481,7 @@ export const VaultBoard = ({
             })
           )}
 
-          {/* Vent duct link */}
+          {/* Floor Conduit & Vent Link Lines */}
           {floor.vents.map((v, i) => (
             <line
               key={`vent-link-${i}`}
@@ -498,13 +489,36 @@ export const VaultBoard = ({
               y1={cy(v.a.y)}
               x2={cx(v.b.x)}
               y2={cy(v.b.y)}
-              stroke="#2aa198"
-              strokeOpacity="0.28"
-              strokeWidth="1.5"
-              strokeDasharray="4 5"
+              stroke="#2dd4bf"
+              strokeOpacity="0.34"
+              strokeWidth="2"
+              strokeDasharray="4 4"
               className="animate-orbit-dash"
               pointerEvents="none"
             />
+          ))}
+
+          {/* Vents (Steel Grates on Floor) */}
+          {floor.vents.map((v, i) => (
+            <g key={`vent-${i}`} pointerEvents="none">
+              {[v.a, v.b].map((pt, j) => (
+                <g key={`vp-${j}`}>
+                  <rect
+                    x={cx(pt.x) - 15}
+                    y={cy(pt.y) - 12}
+                    width={30}
+                    height={24}
+                    rx={4}
+                    fill="#082f3a"
+                    stroke="#2dd4bf"
+                    strokeWidth="2"
+                  />
+                  <line x1={cx(pt.x) - 9} y1={cy(pt.y) - 5} x2={cx(pt.x) + 9} y2={cy(pt.y) - 5} stroke="#5eead4" strokeWidth="2" />
+                  <line x1={cx(pt.x) - 9} y1={cy(pt.y)} x2={cx(pt.x) + 9} y2={cy(pt.y)} stroke="#5eead4" strokeWidth="2" />
+                  <line x1={cx(pt.x) - 9} y1={cy(pt.y) + 5} x2={cx(pt.x) + 9} y2={cy(pt.y) + 5} stroke="#5eead4" strokeWidth="2" />
+                </g>
+              ))}
+            </g>
           ))}
 
           {/* Player Route Ink Trail */}
@@ -521,9 +535,9 @@ export const VaultBoard = ({
                     y1={cy(pt.y)}
                     x2={cx(next.x)}
                     y2={cy(next.y)}
-                    stroke={isJump ? '#2aa198' : '#f5ebd6'}
+                    stroke={isJump ? '#2dd4bf' : '#f5ebd6'}
                     strokeWidth="2"
-                    strokeOpacity="0.34"
+                    strokeOpacity="0.38"
                     strokeDasharray={isJump ? '3 3' : '5 3'}
                   />
                 );
@@ -531,7 +545,7 @@ export const VaultBoard = ({
             </g>
           )}
 
-          {/* House Ghost Trail */}
+          {/* House Ghost Route */}
           {showGhost && floor.houseGhost.length > 1 && (
             <g pointerEvents="none">
               {floor.houseGhost.slice(0, -1).map((pt, idx) => {
@@ -545,9 +559,9 @@ export const VaultBoard = ({
                     y1={cy(pt.y)}
                     x2={cx(next.x)}
                     y2={cy(next.y)}
-                    stroke={isJump ? '#2aa198' : '#d4a843'}
-                    strokeWidth="2.5"
-                    strokeOpacity="0.7"
+                    stroke={isJump ? '#2dd4bf' : '#fbbf24'}
+                    strokeWidth="2.8"
+                    strokeOpacity="0.82"
                     strokeDasharray={isJump ? '3 3' : '6 4'}
                   />
                 );
@@ -555,51 +569,7 @@ export const VaultBoard = ({
             </g>
           )}
 
-          {/* Vents */}
-          {floor.vents.map((v, i) => (
-            <g key={`vent-${i}`} pointerEvents="none">
-              {[v.a, v.b].map((pt, j) => (
-                <g key={`vp-${j}`}>
-                  <rect
-                    x={cx(pt.x) - 14}
-                    y={cy(pt.y) - 14}
-                    width={28}
-                    height={28}
-                    rx={5}
-                    fill="#0b2e36"
-                    stroke="#2aa198"
-                    strokeWidth="2"
-                  />
-                  <line
-                    x1={cx(pt.x) - 8}
-                    y1={cy(pt.y) - 5}
-                    x2={cx(pt.x) + 8}
-                    y2={cy(pt.y) - 5}
-                    stroke="#2aa198"
-                    strokeWidth="2"
-                  />
-                  <line
-                    x1={cx(pt.x) - 8}
-                    y1={cy(pt.y)}
-                    x2={cx(pt.x) + 8}
-                    y2={cy(pt.y)}
-                    stroke="#2aa198"
-                    strokeWidth="2"
-                  />
-                  <line
-                    x1={cx(pt.x) - 8}
-                    y1={cy(pt.y) + 5}
-                    x2={cx(pt.x) + 8}
-                    y2={cy(pt.y) + 5}
-                    stroke="#2aa198"
-                    strokeWidth="2"
-                  />
-                </g>
-              ))}
-            </g>
-          ))}
-
-          {/* Axial Guard Vision Wedges */}
+          {/* Police Flashlight Beam Cones */}
           <g pointerEvents="none" className="animate-vision-breathe">
             {coneGeometry.map((cone, i) =>
               cone ? (
@@ -607,23 +577,13 @@ export const VaultBoard = ({
                   <polygon
                     points={`${cone.p1} ${cone.p2} ${cone.p3} ${cone.p4}`}
                     fill={`url(#${id(`cone-${i}`)})`}
-                    stroke="#e85d3f"
+                    stroke="#f97316"
                     strokeOpacity={
-                      status === 'caught' && caughtBy === 'guard' ? 0.95 : 0.5
+                      status === 'caught' && caughtBy === 'guard' ? 0.95 : 0.45
                     }
                     strokeWidth={
                       status === 'caught' && caughtBy === 'guard' ? 2 : 1
                     }
-                  />
-                  <line
-                    x1={cone.gx}
-                    y1={cone.gy}
-                    x2={cone.fx}
-                    y2={cone.fy}
-                    stroke="#f97316"
-                    strokeOpacity="0.28"
-                    strokeWidth="1"
-                    strokeDasharray="5 5"
                   />
                 </g>
               ) : null
@@ -634,49 +594,19 @@ export const VaultBoard = ({
           {floor.lasers.map((l, i) => {
             const active = isLaserActive(l, turn);
             const nextActive = isLaserActive(l, turn + 1);
-            const x0 = pad + l.x * cell + 6;
-            const x1 = pad + (l.x + 1) * cell - 6;
+            const x0 = padX + l.x * cell + 6;
+            const x1 = padX + (l.x + 1) * cell - 6;
             const yMid = cy(l.y);
             return (
               <g key={`laser-${i}`} pointerEvents="none">
-                <circle
-                  cx={x0 + 2}
-                  cy={yMid}
-                  r={4.5}
-                  fill="#0b1b2b"
-                  stroke="#d4a843"
-                  strokeWidth="1.6"
-                />
+                <circle cx={x0 + 2} cy={yMid} r={4.5} fill="#0b1324" stroke="#d4a843" strokeWidth="1.6" />
                 <circle cx={x0 + 2} cy={yMid} r={1.6} fill="#d4a843" />
-                <circle
-                  cx={x1 - 2}
-                  cy={yMid}
-                  r={4.5}
-                  fill="#0b1b2b"
-                  stroke="#d4a843"
-                  strokeWidth="1.6"
-                />
+                <circle cx={x1 - 2} cy={yMid} r={4.5} fill="#0b1324" stroke="#d4a843" strokeWidth="1.6" />
                 <circle cx={x1 - 2} cy={yMid} r={1.6} fill="#d4a843" />
                 {active && (
                   <>
-                    <line
-                      x1={x0 + 5}
-                      y1={yMid}
-                      x2={x1 - 5}
-                      y2={yMid}
-                      stroke="#e85d3f"
-                      strokeWidth={11}
-                      strokeOpacity={0.16}
-                    />
-                    <line
-                      x1={x0 + 5}
-                      y1={yMid}
-                      x2={x1 - 5}
-                      y2={yMid}
-                      stroke="#e85d3f"
-                      strokeWidth={4}
-                      strokeOpacity={0.5}
-                    />
+                    <line x1={x0 + 5} y1={yMid} x2={x1 - 5} y2={yMid} stroke="#ef4444" strokeWidth={11} strokeOpacity={0.2} />
+                    <line x1={x0 + 5} y1={yMid} x2={x1 - 5} y2={yMid} stroke="#f97316" strokeWidth={4} strokeOpacity={0.55} />
                   </>
                 )}
                 <line
@@ -684,188 +614,117 @@ export const VaultBoard = ({
                   y1={yMid}
                   x2={x1 - 5}
                   y2={yMid}
-                  stroke={active ? '#ff8a65' : '#f5ebd6'}
+                  stroke={active ? '#ffedd5' : '#cbd5e1'}
                   strokeWidth={active ? 2.4 : 1.5}
-                  strokeOpacity={active ? 0.98 : 0.32}
+                  strokeOpacity={active ? 0.98 : 0.35}
                   strokeDasharray={active ? '9 4' : '3 4'}
                   className={active ? 'animate-orbit-dash' : undefined}
                   filter={active ? `url(#${id('glow-red')})` : undefined}
                 />
                 {active && (
-                  <text
-                    x={cx(l.x)}
-                    y={yMid - 10}
-                    textAnchor="middle"
-                    fontSize="7.5"
-                    fontWeight="bold"
-                    fill="#ff8a65"
-                    fontFamily="monospace"
-                    letterSpacing="1"
-                  >
-                    ON
-                  </text>
+                  <g>
+                    <rect x={cx(l.x) - 11} y={yMid - 18} width={22} height={11} rx={3} fill="#7f1d1d" stroke="#fca5a5" strokeWidth="0.8" />
+                    <text
+                      x={cx(l.x)}
+                      y={yMid - 10}
+                      textAnchor="middle"
+                      fontSize="7.5"
+                      fontWeight="bold"
+                      fill="#ffffff"
+                      fontFamily="monospace"
+                    >
+                      ON
+                    </text>
+                  </g>
                 )}
                 {nextActive && !active && (
-                  <text
-                    x={cx(l.x)}
-                    y={yMid - 10}
-                    textAnchor="middle"
-                    fontSize="7.5"
-                    fontWeight="bold"
-                    fill="#fbbf24"
-                    fontFamily="monospace"
-                    letterSpacing="1"
-                  >
-                    NEXT
-                  </text>
+                  <g>
+                    <rect x={cx(l.x) - 15} y={yMid - 18} width={30} height={11} rx={3} fill="#451a03" stroke="#fbbf24" strokeWidth="0.8" />
+                    <text
+                      x={cx(l.x)}
+                      y={yMid - 10}
+                      textAnchor="middle"
+                      fontSize="7.5"
+                      fontWeight="bold"
+                      fill="#fbbf24"
+                      fontFamily="monospace"
+                    >
+                      NEXT
+                    </text>
+                  </g>
                 )}
               </g>
             );
           })}
 
-          {/* Exit Hatch */}
+          {/* Escape Door / Vault Hatch */}
           <g pointerEvents="none" className={hasLoot ? 'animate-lock-iris' : ''}>
             {hasLoot && (
               <circle
                 cx={cx(floor.exit.x)}
                 cy={cy(floor.exit.y)}
-                r={23}
+                r={24}
                 fill="#4ade80"
-                fillOpacity="0.14"
+                fillOpacity="0.18"
                 filter={`url(#${id('glow-green')})`}
               />
             )}
             <rect
-              x={cx(floor.exit.x) - 16}
-              y={cy(floor.exit.y) - 16}
-              width={32}
-              height={32}
+              x={cx(floor.exit.x) - 17}
+              y={cy(floor.exit.y) - 17}
+              width={34}
+              height={34}
               rx={6}
-              fill={hasLoot ? '#123524' : '#0d2237'}
+              fill={hasLoot ? '#14532d' : '#111827'}
               stroke={hasLoot ? '#4ade80' : '#d4a843'}
-              strokeWidth={hasLoot ? 2.4 : 1.8}
+              strokeWidth={hasLoot ? 2.5 : 1.8}
               strokeDasharray={hasLoot ? 'none' : '4 3'}
             />
             {hasLoot ? (
               <path
                 d={`M${cx(floor.exit.x) - 7} ${cy(floor.exit.y) - 5} L${cx(floor.exit.x) + 5} ${cy(floor.exit.y) - 5} M${cx(floor.exit.x) + 1} ${cy(floor.exit.y) - 9} L${cx(floor.exit.x) + 5} ${cy(floor.exit.y) - 5} L${cx(floor.exit.x) + 1} ${cy(floor.exit.y) - 1}`}
                 fill="none"
-                stroke="#4ade80"
-                strokeWidth="1.8"
+                stroke="#86efac"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             ) : (
               <>
-                <circle
-                  cx={cx(floor.exit.x)}
-                  cy={cy(floor.exit.y) - 5}
-                  r="2.2"
+                <path
+                  d={`M${cx(floor.exit.x) - 4} ${cy(floor.exit.y) - 6} V${cy(floor.exit.y) - 9} A4 4 0 0 1 ${cx(floor.exit.x) + 4} ${cy(floor.exit.y) - 9} V${cy(floor.exit.y) - 6}`}
                   fill="none"
                   stroke="#d4a843"
-                  strokeWidth="1.5"
+                  strokeWidth="1.6"
                 />
-                <line
-                  x1={cx(floor.exit.x)}
-                  y1={cy(floor.exit.y) - 3}
-                  x2={cx(floor.exit.x)}
-                  y2={cy(floor.exit.y) + 1}
-                  stroke="#d4a843"
-                  strokeWidth="1.5"
+                <rect
+                  x={cx(floor.exit.x) - 6}
+                  y={cy(floor.exit.y) - 6}
+                  width={12}
+                  height={8}
+                  rx={1.5}
+                  fill="#d4a843"
                 />
               </>
             )}
             <text
               x={cx(floor.exit.x)}
-              y={cy(floor.exit.y) + 12}
+              y={cy(floor.exit.y) + 13}
               textAnchor="middle"
-              fontSize="7"
+              fontSize="7.5"
               fontWeight="bold"
               fontFamily="monospace"
               letterSpacing="1"
-              fill={hasLoot ? '#4ade80' : '#d4a843'}
+              fill={hasLoot ? '#86efac' : '#d4a843'}
             >
               {hasLoot ? 'EXIT' : 'LOCK'}
             </text>
           </g>
 
-          {/* Required Vault Diamond */}
-          {!hasLoot && (
-            <g pointerEvents="none">
-              <g className="animate-gem-float">
-                <polygon
-                  points={`${cx(floor.loot.x)},${cy(floor.loot.y) - 15} ${cx(floor.loot.x) + 14},${cy(floor.loot.y)} ${cx(floor.loot.x)},${cy(floor.loot.y) + 15} ${cx(floor.loot.x) - 14},${cy(floor.loot.y)}`}
-                  fill={`url(#${id('loot')})`}
-                  stroke="#f5ebd6"
-                  strokeWidth="1.6"
-                  filter={`url(#${id('glow-cyan')})`}
-                />
-                <polygon
-                  points={`${cx(floor.loot.x)},${cy(floor.loot.y) - 15} ${cx(floor.loot.x) + 6},${cy(floor.loot.y)} ${cx(floor.loot.x) - 6},${cy(floor.loot.y)}`}
-                  fill="#ecfeff"
-                  fillOpacity="0.55"
-                />
-                <line
-                  x1={cx(floor.loot.x) - 14}
-                  y1={cy(floor.loot.y)}
-                  x2={cx(floor.loot.x) + 14}
-                  y2={cy(floor.loot.y)}
-                  stroke="#0e7490"
-                  strokeOpacity="0.55"
-                  strokeWidth="1"
-                />
-              </g>
-              <g stroke="#67e8f9" strokeOpacity="0.7" strokeWidth="1.2">
-                <line
-                  x1={cx(floor.loot.x) - 20}
-                  y1={cy(floor.loot.y)}
-                  x2={cx(floor.loot.x) - 17}
-                  y2={cy(floor.loot.y)}
-                />
-                <line
-                  x1={cx(floor.loot.x) + 17}
-                  y1={cy(floor.loot.y)}
-                  x2={cx(floor.loot.x) + 20}
-                  y2={cy(floor.loot.y)}
-                />
-                <line
-                  x1={cx(floor.loot.x)}
-                  y1={cy(floor.loot.y) - 20}
-                  x2={cx(floor.loot.x)}
-                  y2={cy(floor.loot.y) - 17}
-                />
-                <line
-                  x1={cx(floor.loot.x)}
-                  y1={cy(floor.loot.y) + 17}
-                  x2={cx(floor.loot.x)}
-                  y2={cy(floor.loot.y) + 20}
-                />
-              </g>
-            </g>
-          )}
-
-          {/* Optional Bonus Ruby */}
-          {floor.bonus && !hasBonus && (
-            <g pointerEvents="none" className="animate-gem-float">
-              <polygon
-                points={`${cx(floor.bonus.x)},${cy(floor.bonus.y) - 11} ${cx(floor.bonus.x) + 10},${cy(floor.bonus.y) - 3} ${cx(floor.bonus.x) + 6},${cy(floor.bonus.y) + 10} ${cx(floor.bonus.x) - 6},${cy(floor.bonus.y) + 10} ${cx(floor.bonus.x) - 10},${cy(floor.bonus.y) - 3}`}
-                fill={`url(#${id('ruby')})`}
-                stroke="#f5ebd6"
-                strokeWidth="1.4"
-              />
-              <polygon
-                points={`${cx(floor.bonus.x)},${cy(floor.bonus.y) - 11} ${cx(floor.bonus.x) + 5},${cy(floor.bonus.y) - 3} ${cx(floor.bonus.x) - 5},${cy(floor.bonus.y) - 3}`}
-                fill="#ffe4e6"
-                fillOpacity="0.5"
-              />
-            </g>
-          )}
-
-          {/* Guards + Next-Turn Preview */}
+          {/* Guard Next-Turn Patrol Telegraphs (Ground Level) */}
           {floor.guards.map((g) => {
             const cur = getGuardFrame(g, turn);
             const nxt = getGuardFrame(g, turn + 1);
-            const d = DIR_DELTA[cur.dir];
             const nd = DIR_DELTA[nxt.dir];
             const nperp = { x: -nd.y, y: nd.x };
             const gx = cx(cur.x);
@@ -873,21 +732,15 @@ export const VaultBoard = ({
             const nx = cx(nxt.x);
             const ny = cy(nxt.y);
             const movesNext = nxt.x !== cur.x || nxt.y !== cur.y;
-            const spottedPlayer =
-              status === 'caught' &&
-              caughtBy === 'guard' &&
-              getGuardVisionTiles(floor, g, turn).some((t) =>
-                samePoint(t, playerPos)
-              );
             const tipX = nx + nd.x * 23;
             const tipY = ny + nd.y * 23;
             const base1X = nx + nd.x * 16 + nperp.x * 4.5;
             const base1Y = ny + nd.y * 16 + nperp.y * 4.5;
             const base2X = nx + nd.x * 16 - nperp.x * 4.5;
             const base2Y = ny + nd.y * 16 - nperp.y * 4.5;
+
             return (
-              <g key={g.id} pointerEvents="none">
-                {/* Next-turn patrol / rotation preview */}
+              <g key={`tel-${g.id}`} pointerEvents="none">
                 {movesNext && (
                   <>
                     <line
@@ -896,18 +749,19 @@ export const VaultBoard = ({
                       x2={nx}
                       y2={ny}
                       stroke="#fbbf24"
-                      strokeOpacity="0.5"
-                      strokeWidth="1.5"
+                      strokeOpacity="0.6"
+                      strokeWidth="1.6"
                       strokeDasharray="3 3"
                     />
                     <circle
                       cx={nx}
                       cy={ny}
-                      r={11}
-                      fill="none"
+                      r={10}
+                      fill="#fbbf24"
+                      fillOpacity="0.08"
                       stroke="#fbbf24"
-                      strokeOpacity="0.42"
-                      strokeWidth="1.3"
+                      strokeOpacity="0.55"
+                      strokeWidth="1.4"
                       strokeDasharray="3 3"
                     />
                   </>
@@ -918,204 +772,442 @@ export const VaultBoard = ({
                   x2={nx + nd.x * 18}
                   y2={ny + nd.y * 18}
                   stroke="#fbbf24"
-                  strokeOpacity="0.75"
-                  strokeWidth="1.8"
+                  strokeOpacity="0.88"
+                  strokeWidth="2"
                 />
                 <polygon
                   points={`${tipX},${tipY} ${base1X},${base1Y} ${base2X},${base2Y}`}
                   fill="#fbbf24"
-                  fillOpacity="0.85"
                 />
-
-                {/* Guard glow + rotating scan ring */}
-                <circle
-                  cx={gx}
-                  cy={gy}
-                  r={19}
-                  fill="#e85d3f"
-                  fillOpacity="0.14"
-                  className="animate-halo"
-                />
-                <circle
-                  cx={gx}
-                  cy={gy}
-                  r={16}
-                  fill="none"
-                  stroke="#e85d3f"
-                  strokeOpacity="0.45"
-                  strokeWidth="1.2"
-                  strokeDasharray="3 4"
-                  className="animate-orbit-dash"
-                />
-
-                {/* Guard body */}
-                <circle
-                  cx={gx}
-                  cy={gy}
-                  r={12.5}
-                  fill={`url(#${id('guard')})`}
-                  stroke="#f5ebd6"
-                  strokeWidth="1.8"
-                />
-                {/* Facing eye visor */}
-                <circle
-                  cx={gx + d.x * 6.5}
-                  cy={gy + d.y * 6.5}
-                  r={3.6}
-                  fill="#091828"
-                />
-                <circle
-                  cx={gx + d.x * 6.5}
-                  cy={gy + d.y * 6.5}
-                  r={1.4}
-                  fill="#fca5a5"
-                  fillOpacity="0.85"
-                />
-
-                {spottedPlayer && (
-                  <g className="animate-alert-pop">
-                    <circle
-                      cx={gx}
-                      cy={gy - 21}
-                      r={9}
-                      fill="#fbbf24"
-                      stroke="#091828"
-                      strokeWidth="1.8"
-                    />
-                    <text
-                      x={gx}
-                      y={gy - 17}
-                      textAnchor="middle"
-                      fontSize="12"
-                      fontWeight="900"
-                      fill="#091828"
-                    >
-                      !
-                    </text>
-                  </g>
-                )}
               </g>
             );
           })}
 
-          {/* Player Thief Token */}
-          <g pointerEvents="none">
-            {status === 'caught' && (
-              <circle
-                cx={cx(playerPos.x)}
-                cy={cy(playerPos.y)}
-                r={23}
-                fill="#ef4444"
-                fillOpacity="0.28"
-                stroke="#ef4444"
-                strokeWidth="2"
-                className="animate-caught-flare"
-              />
-            )}
-            <circle
-              cx={cx(playerPos.x)}
-              cy={cy(playerPos.y)}
-              r={20}
-              fill={status === 'caught' ? '#ef4444' : '#d4a843'}
-              fillOpacity="0.16"
-              className="animate-halo"
-            />
-            <circle
-              cx={cx(playerPos.x)}
-              cy={cy(playerPos.y)}
-              r={17}
-              fill="none"
-              stroke={status === 'caught' ? '#ef4444' : '#d4a843'}
-              strokeOpacity="0.55"
-              strokeWidth="1.2"
-              strokeDasharray="2 5"
-              className="animate-orbit-dash"
-            />
-            <circle
-              cx={cx(playerPos.x)}
-              cy={cy(playerPos.y)}
-              r={13.5}
-              fill={
-                status === 'caught'
-                  ? '#ef4444'
-                  : status === 'cleared'
-                    ? '#4ade80'
-                    : `url(#${id('player')})`
-              }
-              stroke="#091828"
-              strokeWidth="2.2"
-              filter={`url(#${id('glow-gold')})`}
-            />
-            <path
-              d={`M${cx(playerPos.x) - 8} ${cy(playerPos.y) + 3} Q${cx(playerPos.x) - 9} ${cy(playerPos.y) - 9} ${cx(playerPos.x)} ${cy(playerPos.y) - 10} Q${cx(playerPos.x) + 9} ${cy(playerPos.y) - 9} ${cx(playerPos.x) + 8} ${cy(playerPos.y) + 3} Q${cx(playerPos.x)} ${cy(playerPos.y) + 6} ${cx(playerPos.x) - 8} ${cy(playerPos.y) + 3} Z`}
-              fill="#091828"
-              fillOpacity="0.94"
-            />
-            <circle
-              cx={cx(playerPos.x) - 3}
-              cy={cy(playerPos.y) - 2}
-              r={1.4}
-              fill={status === 'caught' ? '#fca5a5' : '#f5ebd6'}
-            />
-            <circle
-              cx={cx(playerPos.x) + 3}
-              cy={cy(playerPos.y) - 2}
-              r={1.4}
-              fill={status === 'caught' ? '#fca5a5' : '#f5ebd6'}
-            />
-            <path
-              d={`M${cx(playerPos.x) - 2.5} ${cy(playerPos.y) + 4} H${cx(playerPos.x) + 2.5}`}
-              stroke="#d4a843"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-            {hasLoot && (
-              <>
-                <circle
-                  cx={cx(playerPos.x) + 11}
-                  cy={cy(playerPos.y) - 11}
-                  r={5}
-                  fill="#67e8f9"
-                  stroke="#091828"
-                  strokeWidth="1.6"
-                />
-                <circle
-                  cx={cx(playerPos.x) + 9.5}
-                  cy={cy(playerPos.y) - 12.5}
-                  r={1.6}
-                  fill="#ecfeff"
-                />
-              </>
-            )}
-          </g>
+          {/* Layer 2: 2.5D Painter's-Order Row Rendering (Walls, Gems, Police Officers, Masked Thief) */}
+          {Array.from({ length: floor.size }).map((_, y) => (
+            <g key={`row-${y}`} pointerEvents="none">
+              {/* 2.5D Extruded Stone/Vault Walls on Row y */}
+              {Array.from({ length: floor.size }).map((__, x) => {
+                const p = { x, y };
+                if (!isWall(floor, p)) return null;
+                const px = padX + x * cell;
+                const py = padTop + y * cell;
+                return (
+                  <g key={`wall-${x}-${y}`}>
+                    {/* Drop shadow onto tile below */}
+                    <rect
+                      x={px + 4}
+                      y={py + 4}
+                      width={cell - 4}
+                      height={cell - 2}
+                      rx={5}
+                      fill="#020617"
+                      fillOpacity="0.55"
+                    />
+                    {/* Front Vertical 3D Wall Face */}
+                    <rect
+                      x={px + 2}
+                      y={py + cell - 16}
+                      width={cell - 4}
+                      height={14}
+                      rx={4}
+                      fill={`url(#${id('wall-front')})`}
+                      stroke="#0f172a"
+                      strokeWidth="1"
+                    />
+                    <rect
+                      x={px + 2}
+                      y={py + cell - 16}
+                      width={cell - 4}
+                      height={14}
+                      rx={4}
+                      fill={`url(#${id('wall-brick')})`}
+                    />
+                    {/* Raised Top Wall Cap */}
+                    <rect
+                      x={px + 2}
+                      y={py - 7}
+                      width={cell - 4}
+                      height={cell - 9}
+                      rx={5}
+                      fill={`url(#${id('wall-top')})`}
+                      stroke="#64748b"
+                      strokeOpacity="0.7"
+                      strokeWidth="1.2"
+                    />
+                    {/* Top Highlight & Corner Bolts */}
+                    <path
+                      d={`M${px + 7} ${py - 4} H${px + cell - 7}`}
+                      stroke="#cbd5e1"
+                      strokeOpacity="0.35"
+                      strokeWidth="1.2"
+                    />
+                    <circle cx={px + 7} cy={py - 1} r="1.3" fill="#94a3b8" fillOpacity="0.55" />
+                    <circle cx={px + cell - 7} cy={py - 1} r="1.3" fill="#94a3b8" fillOpacity="0.55" />
+                    <circle cx={px + 7} cy={py + cell - 21} r="1.3" fill="#94a3b8" fillOpacity="0.45" />
+                    <circle cx={px + cell - 7} cy={py + cell - 21} r="1.3" fill="#94a3b8" fillOpacity="0.45" />
+                  </g>
+                );
+              })}
 
-          {/* Corner brackets */}
+              {/* Brilliant-Cut Vault Diamond on Row y */}
+              {!hasLoot && floor.loot.y === y && (() => {
+                const lx = cx(floor.loot.x);
+                const ly = cy(floor.loot.y);
+                return (
+                  <g>
+                    {/* Display pedestal shadow */}
+                    <ellipse cx={lx} cy={ly + 14} rx={13} ry={4.5} fill="#020617" fillOpacity="0.65" />
+                    <ellipse cx={lx} cy={ly + 13} rx={11} ry={3.5} fill="#0e7490" fillOpacity="0.45" stroke="#67e8f9" strokeOpacity="0.6" strokeWidth="1" />
+                    <g className="animate-gem-float" filter={`url(#${id('glow-cyan')})`}>
+                      {/* Crown top table */}
+                      <polygon
+                        points={`${lx - 10},${ly - 13} ${lx + 10},${ly - 13} ${lx + 16},${ly - 4} ${lx - 16},${ly - 4}`}
+                        fill={`url(#${id('diamond-crown')})`}
+                        stroke="#ecfeff"
+                        strokeWidth="1.2"
+                      />
+                      {/* Pavilion bottom point */}
+                      <polygon
+                        points={`${lx - 16},${ly - 4} ${lx + 16},${ly - 4} ${lx},${ly + 11}`}
+                        fill={`url(#${id('diamond-pavilion')})`}
+                        stroke="#cffafe"
+                        strokeWidth="1.2"
+                      />
+                      {/* Facet lines */}
+                      <polygon
+                        points={`${lx - 6},${ly - 13} ${lx + 6},${ly - 13} ${lx + 8},${ly - 4} ${lx - 8},${ly - 4}`}
+                        fill="#ffffff"
+                        fillOpacity="0.45"
+                      />
+                      <polygon
+                        points={`${lx - 8},${ly - 4} ${lx + 8},${ly - 4} ${lx},${ly + 11}`}
+                        fill="#a5f3fc"
+                        fillOpacity="0.32"
+                      />
+                      <line x1={lx - 10} y1={ly - 13} x2={lx - 8} y2={ly - 4} stroke="#ecfeff" strokeWidth="0.9" />
+                      <line x1={lx + 10} y1={ly - 13} x2={lx + 8} y2={ly - 4} stroke="#ecfeff" strokeWidth="0.9" />
+                    </g>
+                    {/* Sparkle glints */}
+                    <path
+                      d={`M${lx + 14} ${ly - 15} L${lx + 15.5} ${ly - 11.5} L${lx + 19} ${ly - 10} L${lx + 15.5} ${ly - 8.5} L${lx + 14} ${ly - 5} L${lx + 12.5} ${ly - 8.5} L${lx + 9} ${ly - 10} L${lx + 12.5} ${ly - 11.5} Z`}
+                      fill="#ffffff"
+                    />
+                  </g>
+                );
+              })()}
+
+              {/* Cut Bonus Ruby on Row y */}
+              {floor.bonus && !hasBonus && floor.bonus.y === y && (() => {
+                const rx = cx(floor.bonus.x);
+                const ry = cy(floor.bonus.y);
+                return (
+                  <g>
+                    <ellipse cx={rx} cy={ry + 12} rx={10} ry={3.5} fill="#020617" fillOpacity="0.65" />
+                    <g className="animate-gem-float">
+                      <polygon
+                        points={`${rx - 7},${ry - 11} ${rx + 7},${ry - 11} ${rx + 12},${ry - 3} ${rx},${ry + 10} ${rx - 12},${ry - 3}`}
+                        fill={`url(#${id('ruby-cut')})`}
+                        stroke="#ffe4e6"
+                        strokeWidth="1.2"
+                      />
+                      <polygon
+                        points={`${rx - 5},${ry - 11} ${rx + 5},${ry - 11} ${rx + 7},${ry - 3} ${rx - 7},${ry - 3}`}
+                        fill="#fff1f2"
+                        fillOpacity="0.42"
+                      />
+                    </g>
+                  </g>
+                );
+              })()}
+
+              {/* Police Officers on Row y */}
+              {(guardsByRow[y] ?? []).map(({ guard: g, x, y: gyIdx }) => {
+                const cur = getGuardFrame(g, turn);
+                const offset = DIR_OFFSET[cur.dir];
+                const gx = cx(x);
+                const gy = cy(gyIdx);
+                const spottedPlayer =
+                  status === 'caught' &&
+                  caughtBy === 'guard' &&
+                  getGuardVisionTiles(floor, g, turn).some((t) =>
+                    samePoint(t, playerPos)
+                  );
+                return (
+                  <g key={`cop-${g.id}`}>
+                    {/* Ground shadow + warning ring */}
+                    <ellipse cx={gx} cy={gy + 15} rx={13} ry={5} fill="#020617" fillOpacity="0.7" />
+                    <ellipse
+                      cx={gx}
+                      cy={gy + 14}
+                      rx={15}
+                      ry={6}
+                      fill="none"
+                      stroke="#ef4444"
+                      strokeOpacity="0.55"
+                      strokeWidth="1.3"
+                    />
+
+                    {/* Boots / Trousers */}
+                    <rect x={gx - 6} y={gy + 8} width={4.5} height={7} rx={1.5} fill="#0f172a" />
+                    <rect x={gx + 1.5} y={gy + 8} width={4.5} height={7} rx={1.5} fill="#0f172a" />
+
+                    {/* Navy Police Uniform Torso */}
+                    <rect
+                      x={gx - 9}
+                      y={gy - 4}
+                      width={18}
+                      height={14}
+                      rx={4}
+                      fill={`url(#${id('cop-uniform')})`}
+                      stroke="#0f172a"
+                      strokeWidth="1.4"
+                    />
+                    {/* Utility belt & gold buckle */}
+                    <rect x={gx - 8.5} y={gy + 5} width={17} height={2.8} fill="#090d16" />
+                    <rect x={gx - 2} y={gy + 4.8} width={4} height={3.2} rx={0.6} fill="#fbbf24" />
+                    {/* Gold police shield badge */}
+                    <polygon
+                      points={`${gx + 3.5},${gy - 1.5} ${gx + 6.5},${gy - 1.5} ${gx + 6.5},${gy + 1.5} ${gx + 5},${gy + 3} ${gx + 3.5},${gy + 1.5}`}
+                      fill="#fbbf24"
+                    />
+
+                    {/* Flashlight pointing in watch direction */}
+                    <line
+                      x1={gx + offset.dx * 4}
+                      y1={gy + 1 + offset.dy * 3}
+                      x2={gx + offset.dx * 14}
+                      y2={gy + 1 + offset.dy * 11}
+                      stroke="#cbd5e1"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      cx={gx + offset.dx * 14}
+                      cy={gy + 1 + offset.dy * 11}
+                      r="2.4"
+                      fill="#fef08a"
+                    />
+
+                    {/* Head */}
+                    <circle
+                      cx={gx}
+                      cy={gy - 10}
+                      r={7.5}
+                      fill="#fed7aa"
+                      stroke="#0f172a"
+                      strokeWidth="1.4"
+                    />
+                    {/* Eyes facing watch direction */}
+                    <circle cx={gx - 2.2 + offset.dx * 2} cy={gy - 9.5 + offset.dy * 1.4} r="1.2" fill="#0f172a" />
+                    <circle cx={gx + 2.2 + offset.dx * 2} cy={gy - 9.5 + offset.dy * 1.4} r="1.2" fill="#0f172a" />
+
+                    {/* Classic Peaked Police Officer Cap + Visor + Gold Emblem */}
+                    <path
+                      d={`M${gx - 9.5} ${gy - 14} Q${gx} ${gy - 22} ${gx + 9.5} ${gy - 14} L${gx + 7.5} ${gy - 11.5} H${gx - 7.5} Z`}
+                      fill="#1d4ed8"
+                      stroke="#0f172a"
+                      strokeWidth="1.3"
+                    />
+                    {/* Glossy black visor brim */}
+                    <path
+                      d={`M${gx - 8} ${gy - 12} Q${gx + offset.dx * 3} ${gy - 8.5 + offset.dy * 1.5} ${gx + 8} ${gy - 12} Z`}
+                      fill="#090d16"
+                    />
+                    {/* Cap gold badge */}
+                    <circle cx={gx + offset.dx * 1.5} cy={gy - 15.5} r="2.1" fill="#fbbf24" />
+
+                    {spottedPlayer && (
+                      <g className="animate-alert-pop">
+                        <circle
+                          cx={gx}
+                          cy={gy - 26}
+                          r={9.5}
+                          fill="#fbbf24"
+                          stroke="#091828"
+                          strokeWidth="1.8"
+                        />
+                        <text
+                          x={gx}
+                          y={gy - 22}
+                          textAnchor="middle"
+                          fontSize="12"
+                          fontWeight="900"
+                          fill="#091828"
+                        >
+                          !
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Masked Thief Character on Row y */}
+              {playerPos.y === y && (() => {
+                const tx = cx(playerPos.x);
+                const ty = cy(playerPos.y);
+                return (
+                  <g>
+                    {status === 'caught' && (
+                      <circle
+                        cx={tx}
+                        cy={ty + 2}
+                        r={24}
+                        fill="#ef4444"
+                        fillOpacity="0.28"
+                        stroke="#ef4444"
+                        strokeWidth="2.2"
+                        className="animate-caught-flare"
+                      />
+                    )}
+                    {/* Ground shadow + gold player indicator ring */}
+                    <ellipse cx={tx} cy={ty + 15} rx={13} ry={5} fill="#020617" fillOpacity="0.72" />
+                    <ellipse
+                      cx={tx}
+                      cy={ty + 14}
+                      rx={16}
+                      ry={6.5}
+                      fill={status === 'caught' ? '#ef4444' : '#fbbf24'}
+                      fillOpacity="0.16"
+                      stroke={
+                        status === 'caught'
+                          ? '#ef4444'
+                          : status === 'cleared'
+                            ? '#4ade80'
+                            : '#fbbf24'
+                      }
+                      strokeWidth="1.6"
+                      filter={`url(#${id('glow-gold')})`}
+                    />
+
+                    {/* Loot Duffel / Sack behind thief */}
+                    <ellipse
+                      cx={tx + 8}
+                      cy={ty + 2}
+                      rx={5.5}
+                      ry={7.5}
+                      fill={hasLoot ? '#0e7490' : '#92400e'}
+                      stroke={hasLoot ? '#67e8f9' : '#0f172a'}
+                      strokeWidth="1.3"
+                    />
+                    {hasLoot && (
+                      <polygon
+                        points={`${tx + 8},${ty - 4} ${tx + 12},${ty} ${tx + 8},${ty + 4} ${tx + 4},${ty}`}
+                        fill="#a5f3fc"
+                      />
+                    )}
+
+                    {/* Boots */}
+                    <rect x={tx - 6} y={ty + 8} width={4.5} height={7} rx={1.5} fill="#090d16" />
+                    <rect x={tx + 1.5} y={ty + 8} width={4.5} height={7} rx={1.5} fill="#090d16" />
+
+                    {/* Thief Stealth Hoodie + Striped Undershirt Accent */}
+                    <rect
+                      x={tx - 9}
+                      y={gyOffset(ty)}
+                      width={18}
+                      height={14}
+                      rx={4.5}
+                      fill={`url(#${id('thief-hood')})`}
+                      stroke="#020617"
+                      strokeWidth="1.4"
+                    />
+                    {/* Gold scarf/collar trim */}
+                    <path
+                      d={`M${tx - 6} ${ty - 2} H${tx + 6}`}
+                      stroke="#fbbf24"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+
+                    {/* Head */}
+                    <circle
+                      cx={tx}
+                      cy={ty - 10}
+                      r={7.5}
+                      fill="#fde68a"
+                      stroke="#090d16"
+                      strokeWidth="1.4"
+                    />
+                    {/* Thief Beanie Cap */}
+                    <path
+                      d={`M${tx - 7.8} ${ty - 12} Q${tx} ${ty - 21} ${tx + 7.8} ${ty - 12} Z`}
+                      fill="#0f172a"
+                      stroke="#475569"
+                      strokeWidth="1"
+                    />
+                    {/* Classic Black Domino Eye Mask */}
+                    <rect
+                      x={tx - 6.8}
+                      y={ty - 12.2}
+                      width={13.6}
+                      height={4.6}
+                      rx={2}
+                      fill="#020617"
+                    />
+                    <circle cx={tx - 2.6} cy={ty - 10} r="1.4" fill={status === 'caught' ? '#fca5a5' : '#ffffff'} />
+                    <circle cx={tx + 2.6} cy={ty - 10} r="1.4" fill={status === 'caught' ? '#fca5a5' : '#ffffff'} />
+                  </g>
+                );
+              })()}
+            </g>
+          ))}
+
+          {/* Layer 3: Full-cell Hit Targets (Ensures exact tile click regardless of sprite height) */}
+          {interactive &&
+            Array.from({ length: floor.size }).map((_, y) =>
+              Array.from({ length: floor.size }).map((__, x) => {
+                const p = { x, y };
+                const wall = isWall(floor, p);
+                const canReach =
+                  status === 'playing' && !wall && isAdjacentOrSame(playerPos, p);
+                const isSlot = slotSet.has(`${x},${y}`);
+                return (
+                  <rect
+                    key={`hit-${x}-${y}`}
+                    x={padX + x * cell}
+                    y={padTop + y * cell}
+                    width={cell}
+                    height={cell}
+                    fill="transparent"
+                    onClick={() => onCellTap(p)}
+                    className={
+                      canReach || isSlot ? 'cursor-pointer' : 'cursor-default'
+                    }
+                  />
+                );
+              })
+            )}
+
+          {/* Corner Gallery Brackets */}
           <g
             fill="none"
             stroke="#d4a843"
-            strokeOpacity="0.7"
+            strokeOpacity="0.72"
             strokeWidth="2"
             strokeLinecap="round"
+            pointerEvents="none"
           >
             <path d="M6 18 V6 H18" />
-            <path d={`M${totalPx - 18} 6 H${totalPx - 6} V18`} />
-            <path d={`M6 ${totalPx - 18} V${totalPx - 6} H18`} />
+            <path d={`M${totalW - 18} 6 H${totalW - 6} V18`} />
+            <path d={`M6 ${totalH - 18} V${totalH - 6} H18`} />
             <path
-              d={`M${totalPx - 18} ${totalPx - 6} H${totalPx - 6} V${totalPx - 18}`}
+              d={`M${totalW - 18} ${totalH - 6} H${totalW - 6} V${totalH - 18}`}
             />
           </g>
         </svg>
 
-        {/* Moving CRT scan band */}
+        {/* Subtle ambient scan line */}
         <div className="vault-scan pointer-events-none absolute inset-0" />
       </div>
 
       {/* Frame rail */}
-      <div className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-0.5 font-mono text-[8px] tracking-[0.16em] text-[#d4a843]/70">
+      <div className="flex items-center justify-between gap-2 px-2 pt-1 pb-0.5 font-mono text-[11px] tracking-[0.14em] text-[#d4a843]/80">
         <span className="shrink-0">
           SEC-{String(floor.floorIndex).padStart(2, '0')}
         </span>
-        <span className="min-w-0 truncate text-[#f5ebd6]/45">
+        <span className="min-w-0 truncate text-[#f5ebd6]/65">
           {floor.title.toUpperCase()}
         </span>
         <span className="shrink-0">
@@ -1125,3 +1217,7 @@ export const VaultBoard = ({
     </div>
   );
 };
+
+function gyOffset(ty: number): number {
+  return ty - 4;
+}

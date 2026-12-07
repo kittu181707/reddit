@@ -56,9 +56,9 @@ export const Splash = () => {
               aria-label="Animated Vaultline blueprint floor preview"
             >
               <defs>
-                <radialGradient id="splash-bg" cx="50%" cy="40%" r="75%">
-                  <stop offset="0%" stopColor="#17344e" />
-                  <stop offset="100%" stopColor="#071423" />
+                <radialGradient id="splash-bg" cx="50%" cy="35%" r="80%">
+                  <stop offset="0%" stopColor="#1b2642" />
+                  <stop offset="100%" stopColor="#070b15" />
                 </radialGradient>
                 <linearGradient
                   id="splash-floor-a"
@@ -67,8 +67,8 @@ export const Splash = () => {
                   x2="0"
                   y2="1"
                 >
-                  <stop offset="0%" stopColor="#17344e" />
-                  <stop offset="100%" stopColor="#0d2033" />
+                  <stop offset="0%" stopColor="#232f4b" />
+                  <stop offset="100%" stopColor="#182238" />
                 </linearGradient>
                 <linearGradient
                   id="splash-floor-b"
@@ -77,39 +77,28 @@ export const Splash = () => {
                   x2="0"
                   y2="1"
                 >
-                  <stop offset="0%" stopColor="#142e46" />
-                  <stop offset="100%" stopColor="#0b1d2f" />
+                  <stop offset="0%" stopColor="#1d2842" />
+                  <stop offset="100%" stopColor="#141d31" />
                 </linearGradient>
                 <linearGradient
-                  id="splash-wall"
+                  id="splash-wall-top"
                   x1="0"
                   y1="0"
                   x2="0"
                   y2="1"
                 >
-                  <stop offset="0%" stopColor="#31536f" />
-                  <stop offset="100%" stopColor="#10263c" />
+                  <stop offset="0%" stopColor="#465c7d" />
+                  <stop offset="100%" stopColor="#2b3d59" />
                 </linearGradient>
-                <radialGradient
-                  id="splash-guard"
-                  cx="35%"
-                  cy="30%"
-                  r="80%"
-                >
-                  <stop offset="0%" stopColor="#fdba74" />
-                  <stop offset="45%" stopColor="#e85d3f" />
-                  <stop offset="100%" stopColor="#991b1b" />
-                </radialGradient>
                 <linearGradient
-                  id="splash-player"
+                  id="splash-wall-front"
                   x1="0"
                   y1="0"
-                  x2="1"
+                  x2="0"
                   y2="1"
                 >
-                  <stop offset="0%" stopColor="#fff8e7" />
-                  <stop offset="55%" stopColor="#f0d48a" />
-                  <stop offset="100%" stopColor="#c79b35" />
+                  <stop offset="0%" stopColor="#223047" />
+                  <stop offset="100%" stopColor="#131c2e" />
                 </linearGradient>
                 <linearGradient
                   id="splash-cone"
@@ -119,25 +108,18 @@ export const Splash = () => {
                   x2="104"
                   y2="60"
                 >
-                  <stop offset="0%" stopColor="#f97316" stopOpacity="0.55" />
-                  <stop offset="100%" stopColor="#e85d3f" stopOpacity="0.05" />
+                  <stop offset="0%" stopColor="#fde047" stopOpacity="0.38" />
+                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0.06" />
                 </linearGradient>
                 <pattern
-                  id="splash-hatch"
-                  width="6"
-                  height="6"
+                  id="splash-danger"
+                  width="5"
+                  height="5"
                   patternUnits="userSpaceOnUse"
-                  patternTransform="rotate(45)"
+                  patternTransform="rotate(-45)"
                 >
-                  <line
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="6"
-                    stroke="#f5ebd6"
-                    strokeOpacity="0.2"
-                    strokeWidth="1.6"
-                  />
+                  <rect width="5" height="5" fill="#ef4444" fillOpacity="0.18" />
+                  <rect x="0" y="0" width="2.2" height="5" fill="#f97316" fillOpacity="0.52" />
                 </pattern>
                 <filter
                   id="splash-glow"
@@ -156,12 +138,13 @@ export const Splash = () => {
 
               <rect x="0" y="0" width="120" height="120" fill="url(#splash-bg)" />
 
-              {/* Floor plates */}
+              {/* 2.5D Floor plates & danger stripes */}
               {Array.from({ length: 6 }).map((_, y) =>
                 Array.from({ length: 6 }).map((__, x) => {
                   const wall =
                     (x === 1 && (y === 2 || y === 3)) ||
                     (x === 3 && y === 0);
+                  const danger = (x === 4 || x === 5) && y === 3;
                   return (
                     <g key={`${x}-${y}`}>
                       <rect
@@ -170,24 +153,45 @@ export const Splash = () => {
                         width={18}
                         height={18}
                         rx={2}
-                        fill={
-                          wall
-                            ? 'url(#splash-wall)'
-                            : `url(#splash-floor-${(x + y) % 2 === 0 ? 'a' : 'b'})`
-                        }
-                        stroke={wall ? '#41637f' : '#2c4b68'}
-                        strokeOpacity={wall ? 0.6 : 0.4}
+                        fill={`url(#splash-floor-${(x + y) % 2 === 0 ? 'a' : 'b'})`}
+                        stroke="#33456b"
+                        strokeOpacity="0.5"
                         strokeWidth="0.6"
                       />
-                      {wall && (
+                      {danger && (
                         <rect
                           x={x * 20 + 1}
                           y={y * 20 + 1}
                           width={18}
                           height={18}
                           rx={2}
-                          fill="url(#splash-hatch)"
+                          fill="url(#splash-danger)"
+                          stroke="#ef4444"
+                          strokeOpacity="0.6"
+                          strokeWidth="0.6"
                         />
+                      )}
+                      {wall && (
+                        <>
+                          <rect
+                            x={x * 20 + 1}
+                            y={y * 20 + 13}
+                            width={18}
+                            height={6}
+                            rx={1.5}
+                            fill="url(#splash-wall-front)"
+                          />
+                          <rect
+                            x={x * 20 + 1}
+                            y={y * 20 - 1.5}
+                            width={18}
+                            height={15}
+                            rx={2}
+                            fill="url(#splash-wall-top)"
+                            stroke="#64748b"
+                            strokeWidth="0.6"
+                          />
+                        </>
                       )}
                     </g>
                   );
@@ -208,24 +212,14 @@ export const Splash = () => {
                 <path d="M108 116 H116 V108" />
               </g>
 
-              {/* Sweeping guard vision cone */}
+              {/* Sweeping police flashlight cone */}
               <g className="animate-splash-cone">
                 <polygon
                   points="60,55 104,41 104,79 60,65"
                   fill="url(#splash-cone)"
-                  stroke="#e85d3f"
-                  strokeOpacity="0.6"
-                  strokeWidth="0.9"
-                />
-                <line
-                  x1="60"
-                  y1="60"
-                  x2="100"
-                  y2="60"
                   stroke="#f97316"
-                  strokeOpacity="0.25"
+                  strokeOpacity="0.55"
                   strokeWidth="0.8"
-                  strokeDasharray="3 3"
                 />
               </g>
 
@@ -235,113 +229,97 @@ export const Splash = () => {
                 y1="20"
                 x2="59"
                 y2="20"
-                stroke="#e85d3f"
+                stroke="#ef4444"
                 strokeWidth="2"
                 strokeDasharray="4 2.5"
               />
               <circle cx="41" cy="20" r="1.6" fill="#d4a843" />
               <circle cx="59" cy="20" r="1.6" fill="#d4a843" />
 
-              {/* Guard */}
-              <circle
-                cx="60"
-                cy="60"
-                r="8.5"
-                fill="#e85d3f"
-                fillOpacity="0.16"
-                className="animate-halo"
-              />
-              <circle
-                cx="60"
-                cy="60"
-                r="6.5"
-                fill="url(#splash-guard)"
-                stroke="#f5ebd6"
-                strokeWidth="1.2"
-              />
-              <circle cx="63.5" cy="60" r="2" fill="#091828" />
-              <circle cx="63.8" cy="59.6" r="0.7" fill="#fca5a5" />
+              {/* Police Officer Sprite */}
+              <g>
+                <ellipse cx="60" cy="67" rx="6" ry="2.2" fill="#020617" fillOpacity="0.65" />
+                <rect x="55.5" y="57.5" width="9" height="8" rx="2" fill="#1d4ed8" stroke="#0f172a" strokeWidth="0.8" />
+                <circle cx="62" cy="60.5" r="1.1" fill="#fbbf24" />
+                <circle cx="60" cy="54" r="3.8" fill="#fed7aa" stroke="#0f172a" strokeWidth="0.8" />
+                <path d="M55.2 52.5 Q60 48 64.8 52.5 L63.8 54 H56.2 Z" fill="#1d4ed8" stroke="#0f172a" strokeWidth="0.7" />
+                <path d="M56 53.5 Q61 55 64 53.5 Z" fill="#090d16" />
+                <circle cx="60.8" cy="51.6" r="1" fill="#fbbf24" />
+              </g>
 
               {/* Route path */}
               <path
                 d="M20 100 L20 20 L60 20 L60 32"
                 fill="none"
-                stroke="#2aa198"
-                strokeWidth="1.6"
+                stroke="#67e8f9"
+                strokeWidth="1.5"
                 strokeDasharray="3 2.5"
                 strokeOpacity="0.85"
               />
 
-              {/* Diamond */}
-              <g className="animate-glint">
+              {/* Real Cut Diamond */}
+              <g className="animate-glint" filter="url(#splash-glow)">
                 <polygon
-                  points="60,24 68,32 60,40 52,32"
-                  fill="#67e8f9"
-                  stroke="#f5ebd6"
-                  strokeWidth="1.2"
-                  filter="url(#splash-glow)"
+                  points="55,25 65,25 69,30 51,30"
+                  fill="#cffafe"
+                  stroke="#ecfeff"
+                  strokeWidth="0.8"
                 />
                 <polygon
-                  points="60,24 63,32 57,32"
-                  fill="#ecfeff"
-                  fillOpacity="0.6"
+                  points="51,30 69,30 60,39"
+                  fill="#22d3ee"
+                  stroke="#a5f3fc"
+                  strokeWidth="0.8"
+                />
+                <polygon
+                  points="56.5,25 63.5,25 64.5,30 55.5,30"
+                  fill="#ffffff"
+                  fillOpacity="0.55"
                 />
               </g>
 
               {/* Ruby */}
               <g className="animate-glint">
                 <polygon
-                  points="96,86 102,91 100,98 92,98 90,91"
+                  points="93,87 99,87 102,91 96,97 90,91"
                   fill="#fb7185"
-                  stroke="#f5ebd6"
-                  strokeWidth="1"
-                />
-                <polygon
-                  points="96,86 99,91 93,91"
-                  fill="#ffe4e6"
-                  fillOpacity="0.55"
+                  stroke="#ffe4e6"
+                  strokeWidth="0.8"
                 />
               </g>
 
               {/* Exit */}
               <g>
-                <circle
-                  cx="100"
-                  cy="20"
-                  r="7"
-                  fill="none"
-                  stroke="#d4a843"
-                  strokeWidth="2"
-                  strokeDasharray="3 2"
+                <rect
+                  x="93"
+                  y="13"
+                  width="14"
+                  height="14"
+                  rx="2.5"
+                  fill="#14532d"
+                  stroke="#4ade80"
+                  strokeWidth="1.4"
                 />
                 <path
                   d="M97 20 H103 M100 17 L103 20 L100 23"
                   fill="none"
-                  stroke="#d4a843"
+                  stroke="#86efac"
                   strokeWidth="1.2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               </g>
 
-              {/* Animated Thief */}
+              {/* Animated Masked Thief */}
               <g className="animate-splash-thief">
-                <circle cx="20" cy="100" r="8" fill="#d4a843" fillOpacity="0.18" />
-                <circle
-                  cx="20"
-                  cy="100"
-                  r="7"
-                  fill="url(#splash-player)"
-                  stroke="#091828"
-                  strokeWidth="1.2"
-                />
-                <path
-                  d="M13 102 Q12 92 20 91 Q28 92 27 102 Q20 104 13 102 Z"
-                  fill="#091828"
-                  fillOpacity="0.94"
-                />
-                <circle cx="17.5" cy="98.5" r="0.9" fill="#f5ebd6" />
-                <circle cx="22.5" cy="98.5" r="0.9" fill="#f5ebd6" />
+                <ellipse cx="20" cy="107" rx="6" ry="2.2" fill="#020617" fillOpacity="0.7" />
+                <ellipse cx="24" cy="100" rx="2.6" ry="3.8" fill="#92400e" stroke="#0f172a" strokeWidth="0.7" />
+                <rect x="15.5" y="97.5" width="9" height="8" rx="2" fill="#334155" stroke="#020617" strokeWidth="0.8" />
+                <circle cx="20" cy="94" r="3.8" fill="#fde68a" stroke="#090d16" strokeWidth="0.8" />
+                <path d="M16.2 93 Q20 88.5 23.8 93 Z" fill="#0f172a" />
+                <rect x="16.5" y="92.8" width="7" height="2.4" rx="1" fill="#020617" />
+                <circle cx="18.6" cy="94" r="0.7" fill="#ffffff" />
+                <circle cx="21.4" cy="94" r="0.7" fill="#ffffff" />
               </g>
             </svg>
             <div className="vault-scan pointer-events-none absolute inset-0" />
@@ -356,7 +334,7 @@ export const Splash = () => {
             {codename}
           </p>
           <p className="text-xs text-[#F5EBD6]/85 mt-1.5">
-            Tap to step. Dodge guard beams. Grab the diamond.
+            Outsmart police patrols. Steal the diamond.
           </p>
         </div>
 

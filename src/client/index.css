@@ -3,7 +3,7 @@
 @layer base {
   html,
   body {
-    background-color: #091828;
+    background-color: #060a14;
     color: #f5ebd6;
     font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     -webkit-tap-highlight-color: transparent;
@@ -12,17 +12,32 @@
 }
 
 .blueprint-paper {
-  background-color: #0d2034;
+  background-color: #070b16;
   background-image:
     radial-gradient(
-      ellipse at 50% 32%,
-      rgba(31, 68, 98, 0.5) 0%,
-      rgba(12, 30, 50, 0.72) 52%,
-      rgba(6, 16, 28, 0.95) 100%
+      circle at 50% 24%,
+      rgba(56, 189, 248, 0.14) 0%,
+      rgba(30, 41, 82, 0.35) 38%,
+      rgba(7, 11, 22, 0.96) 80%
     ),
-    linear-gradient(to right, rgba(245, 235, 214, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(245, 235, 214, 0.05) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px, 24px 24px;
+    radial-gradient(
+      circle at 18% 82%,
+      rgba(232, 93, 63, 0.1) 0%,
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 84% 78%,
+      rgba(212, 168, 67, 0.09) 0%,
+      transparent 40%
+    ),
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    28px 28px,
+    28px 28px;
 }
 
 @keyframes shake {
