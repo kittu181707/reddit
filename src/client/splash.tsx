@@ -4,7 +4,7 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse } from '../shared/api';
-import { PixelSprite } from './components/PixelSprites';
+import { PixelSprite, PixelFlame } from './components/PixelSprites';
 import {
   COP_GRID,
   COP_PALETTE,
@@ -50,8 +50,8 @@ export const Splash = () => {
 
   return (
     <div className="blueprint-paper flex flex-col items-center justify-between min-h-screen w-full px-4 py-4 text-[#F5EBD6] select-none">
-      <div className="w-full max-w-md flex items-center justify-between gap-2 text-xs font-mono tracking-wider uppercase text-[#D4A843]">
-        <span className="border-2 border-[#fbbf24]/70 px-2.5 py-1 bg-[#090e1c]/90">
+      <div className="w-full max-w-md flex items-center justify-between gap-2 text-[9px] font-mono uppercase text-[#D4A843]">
+        <span className="border-2 border-[#fbbf24]/70 px-2 py-1 bg-[#090e1c]/90 shadow-[0_2px_0_#03060c]">
           {caseStr}
         </span>
         <span className="text-[#F5EBD6]/90 truncate">{modLabel}</span>
@@ -164,7 +164,7 @@ export const Splash = () => {
                         y={y * 20 + 1}
                         width={18}
                         height={18}
-                        rx={2}
+                        rx={0}
                         fill={`url(#splash-floor-${(x + y) % 2 === 0 ? 'a' : 'b'})`}
                         stroke="#33456b"
                         strokeOpacity="0.5"
@@ -176,7 +176,7 @@ export const Splash = () => {
                           y={y * 20 + 1}
                           width={18}
                           height={18}
-                          rx={2}
+                          rx={0}
                           fill="url(#splash-danger)"
                           stroke="#ef4444"
                           strokeOpacity="0.6"
@@ -190,7 +190,7 @@ export const Splash = () => {
                             y={y * 20 + 13}
                             width={18}
                             height={6}
-                            rx={1.5}
+                            rx={0}
                             fill="url(#splash-wall-front)"
                           />
                           <rect
@@ -198,7 +198,7 @@ export const Splash = () => {
                             y={y * 20 - 1.5}
                             width={18}
                             height={15}
-                            rx={2}
+                            rx={0}
                             fill="url(#splash-wall-top)"
                             stroke="#64748b"
                             strokeWidth="0.6"
@@ -216,7 +216,7 @@ export const Splash = () => {
                 stroke="#d4a843"
                 strokeOpacity="0.7"
                 strokeWidth="1.4"
-                strokeLinecap="round"
+                strokeLinecap="square"
               >
                 <path d="M4 12 V4 H12" />
                 <path d="M108 4 H116 V12" />
@@ -308,8 +308,8 @@ export const Splash = () => {
                   fill="none"
                   stroke="#86efac"
                   strokeWidth="1.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+                  strokeLinecap="square"
+                  strokeLinejoin="miter"
                 />
               </g>
 
@@ -329,26 +329,26 @@ export const Splash = () => {
         </div>
 
         <div className="text-center">
-          <h1 className="text-2xl font-black tracking-wider text-[#F5EBD6]">
+          <h1 className="px-title text-2xl font-bold text-[#F5EBD6]">
             VAULTLINE
           </h1>
-          <p className="text-xs font-mono tracking-widest text-[#D4A843] mt-0.5">
+          <p className="mt-1 font-mono text-[10px] tracking-widest text-[#D4A843]">
             {codename}
           </p>
-          <p className="text-xs text-[#F5EBD6]/85 mt-1.5">
+          <p className="mt-1.5 text-[12px] leading-snug text-[#F5EBD6]/80">
             Outsmart police patrols. Steal the diamond.
           </p>
         </div>
 
         {data?.deadliestYesterdayTrap && (
-          <div className="px-3 py-1 rounded-full border border-[#D4A843]/50 bg-[#091828]/90 text-xs font-mono text-[#D4A843]">
+          <div className="border-2 border-[#a67c2a] bg-[#091828]/90 px-2.5 py-1 font-mono text-[8px] leading-relaxed text-[#D4A843] shadow-[0_2px_0_#03060c]">
             Deadliest trap yesterday: u/{data.deadliestYesterdayTrap.author} (
             {data.deadliestYesterdayTrap.catches} caught)
           </div>
         )}
 
         {data?.yourTrapReport && (
-          <div className="px-3 py-1 rounded-full border border-[#2AA198]/60 bg-[#0B2E36]/80 text-xs font-mono text-[#2AA198]">
+          <div className="border-2 border-[#1f6d68] bg-[#0B2E36]/80 px-2.5 py-1 font-mono text-[8px] leading-relaxed text-[#2AA198] shadow-[0_2px_0_#03060c]">
             Your F{data.yourTrapReport.floorIndex} trap caught{' '}
             {data.yourTrapReport.catches}/{data.yourTrapReport.attempts} thieves
           </div>
@@ -365,18 +365,22 @@ export const Splash = () => {
             }
             requestExpandedMode(e.nativeEvent, 'game');
           }}
-          className="w-full min-h-[44px] py-3 rounded-md bg-[#D4A843] hover:bg-[#E2B957] active:scale-[0.98] text-[#091828] font-bold tracking-wider uppercase text-sm shadow-md cursor-pointer transition"
+          className="px-btn px-btn--gold w-full min-h-[46px] py-3 text-sm font-bold tracking-wider"
         >
           Crack the Vault
         </button>
-        <div className="text-xs font-mono text-[#F5EBD6]/80 text-center">
-          {statusLine}
-          {data && data.streak > 0 ? ` · 🔥 ${data.streak}d streak` : ''}
-          {data && data.cumulativeClears > 0 ? ` · ${data.rank}` : ''}
+        <div className="flex flex-wrap items-center justify-center gap-1 font-mono text-[8px] leading-relaxed text-[#F5EBD6]/70 text-center">
+          <span>{statusLine}</span>
+          {data && data.streak > 0 && (
+            <span className="flex items-center gap-1">
+              · <PixelFlame size={8} /> {data.streak}d streak
+            </span>
+          )}
+          {data && data.cumulativeClears > 0 && <span>· {data.rank}</span>}
         </div>
         {data?.profile && (
-          <div className="w-full rounded-md border border-[#D4A843]/30 bg-[#091828]/80 px-3 py-1.5">
-            <div className="flex items-center justify-between text-xs font-mono">
+          <div className="px-panel w-full px-3 py-1.5">
+            <div className="flex items-center justify-between font-mono text-[8px]">
               <span className="text-[#D4A843]">
                 LVL {data.profile.rank.level} ·{' '}
                 {data.profile.rank.title.toUpperCase()}
@@ -386,12 +390,11 @@ export const Splash = () => {
                 {data.profile.missions.length} contracts
               </span>
             </div>
-            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#F5EBD6]/10">
-              <div
-                className="h-full rounded-full"
+            <div className="px-bar mt-1.5">
+              <span
                 style={{
                   width: `${Math.round(data.profile.rank.progress * 100)}%`,
-                  background: data.profile.rank.accent,
+                  backgroundColor: data.profile.rank.accent,
                 }}
               />
             </div>

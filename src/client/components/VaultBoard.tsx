@@ -295,17 +295,33 @@ export const VaultBoard = ({
                   {pulseTile &&
                     samePoint(pulseTile, p) &&
                     status === 'playing' && (
-                      <rect
-                        x={px + 4}
-                        y={py + 4}
-                        width={cell - 8}
-                        height={cell - 8}
-                        fill="#fbbf24"
-                        fillOpacity="0.22"
-                        stroke="#fbbf24"
-                        strokeWidth="3"
-                        className="animate-pulse"
-                      />
+                      <g className="animate-pulse" pointerEvents="none">
+                        <rect
+                          x={px + 4}
+                          y={py + 4}
+                          width={cell - 8}
+                          height={cell - 8}
+                          fill="#fbbf24"
+                          fillOpacity="0.1"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={py + 4}
+                          width={cell - 8}
+                          height={cell - 8}
+                          fill="none"
+                          stroke="#fbbf24"
+                          strokeWidth="2"
+                        />
+                        <rect x={px + 8} y={py + 8} width={14} height={3} fill="#fde68a" />
+                        <rect x={px + 8} y={py + 8} width={3} height={14} fill="#fde68a" />
+                        <rect x={px + cell - 22} y={py + 8} width={14} height={3} fill="#fde68a" />
+                        <rect x={px + cell - 11} y={py + 8} width={3} height={14} fill="#fde68a" />
+                        <rect x={px + 8} y={py + cell - 11} width={14} height={3} fill="#fde68a" />
+                        <rect x={px + 8} y={py + cell - 22} width={3} height={14} fill="#fde68a" />
+                        <rect x={px + cell - 22} y={py + cell - 11} width={14} height={3} fill="#fde68a" />
+                        <rect x={px + cell - 11} y={py + cell - 22} width={3} height={14} fill="#fde68a" />
+                      </g>
                     )}
 
                   {/* Wait-1-Turn Footing Box */}

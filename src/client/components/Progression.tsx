@@ -4,6 +4,7 @@ import type {
   ProgressReward,
   PublicProfile,
 } from '../../shared/gamification';
+import { PixelFlame } from './PixelSprites';
 
 type ProgressionPanelProps = {
   profile: PublicProfile;
@@ -37,31 +38,31 @@ export const ProgressionPanel = ({
       aria-label="Agent progression"
     >
       <div
-        className="my-2 w-full max-w-[440px] overflow-hidden rounded border-2 border-[#fbbf24]/80 bg-[#0D2034] shadow-2xl"
+        className="px-panel px-panel--gold my-2 w-full max-w-[440px] overflow-hidden"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#F5EBD6]/15 px-3 py-2.5">
+        <div className="flex items-center justify-between border-b-2 border-[#1d3149] px-3 py-2.5">
           <div>
-            <p className="text-[11px] font-mono tracking-[0.2em] text-[#D4A843]">
+            <p className="px-label text-[9px] text-[#D4A843]">
               AGENT FILE
             </p>
-            <h2 className="text-sm font-black tracking-wide text-[#F5EBD6]">
+            <h2 className="px-title text-sm font-bold text-[#F5EBD6]">
               PROGRESSION
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded border border-[#F5EBD6]/25 px-3 py-1 text-xs font-mono text-[#F5EBD6]/85 cursor-pointer hover:bg-[#17324D]"
+            className="px-btn px-btn--ghost min-h-[40px] px-3 py-1 text-[10px]"
           >
             CLOSE
           </button>
         </div>
 
-        <div className="border-b border-[#F5EBD6]/12 p-3">
+        <div className="border-b-2 border-[#1d3149] p-3">
           <div className="flex items-center gap-3">
             <div
-              className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-full border-2 bg-[#091828]"
+              className="flex h-14 w-14 shrink-0 flex-col items-center justify-center border-[3px] bg-[#091828] shadow-[0_3px_0_#03060c]"
               style={{ borderColor: profile.rank.accent }}
             >
               <span className="text-[10px] font-mono text-[#F5EBD6]/60">
@@ -94,20 +95,23 @@ export const ProgressionPanel = ({
                 : 'MAX RANK'}
             </span>
           </div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#F5EBD6]/10">
-            <div
-              className="h-full rounded-full transition-all duration-700"
+          <div className="mt-1 px-bar">
+            <span
               style={{
                 width: `${Math.round(profile.rank.progress * 100)}%`,
-                background: profile.rank.accent,
+                backgroundColor: profile.rank.accent,
               }}
             />
           </div>
           <div className="mt-2 flex items-center justify-between text-xs font-mono">
-            <span className="text-[#2AA198]">
-              {profile.streak > 0
-                ? `🔥 ${profile.streak}-day streak`
-                : 'Start a streak today'}
+            <span className="flex items-center gap-1 text-[#2AA198]">
+              {profile.streak > 0 ? (
+                <>
+                  <PixelFlame size={9} /> {profile.streak}-day streak
+                </>
+              ) : (
+                'Start a streak today'
+              )}
             </span>
             <span className="text-[#F5EBD6]/65">
               {profile.totalRuns > 0
@@ -117,9 +121,9 @@ export const ProgressionPanel = ({
           </div>
         </div>
 
-        <div className="border-b border-[#F5EBD6]/12 p-3">
+        <div className="border-b-2 border-[#1d3149] p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold tracking-[0.14em] text-[#D4A843]">
+            <h3 className="px-label text-[9px] font-bold text-[#D4A843]">
               DAILY CONTRACTS
             </h3>
             <span className="text-[11px] font-mono text-[#F5EBD6]/60">
@@ -130,10 +134,10 @@ export const ProgressionPanel = ({
             {profile.missions.map((mission) => (
               <div
                 key={mission.id}
-                className={`rounded border px-2.5 py-2 ${
+                className={`border-2 px-2.5 py-2 ${
                   mission.completed
-                    ? 'border-[#4ADE80]/40 bg-[#0F2C22]/60'
-                    : 'border-[#F5EBD6]/15 bg-[#091828]/70'
+                    ? 'border-[#4ADE80]/50 bg-[#0F2C22]/60'
+                    : 'border-[#314a68] bg-[#091828]/70'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -149,9 +153,9 @@ export const ProgressionPanel = ({
                   {mission.description}
                 </p>
                 <div className="mt-1.5 flex items-center gap-2">
-                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#F5EBD6]/10">
-                    <div
-                      className="h-full rounded-full bg-[#2AA198] transition-all duration-500"
+                  <div className="px-bar !h-1.5 flex-1">
+                    <span
+                      className="!bg-[#2AA198]"
                       style={{
                         width: `${Math.round(
                           (mission.progress / Math.max(1, mission.target)) * 100
@@ -168,9 +172,9 @@ export const ProgressionPanel = ({
           </div>
         </div>
 
-        <div className="border-b border-[#F5EBD6]/12 p-3">
+        <div className="border-b-2 border-[#1d3149] p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold tracking-[0.14em] text-[#D4A843]">
+            <h3 className="px-label text-[9px] font-bold text-[#D4A843]">
               BADGES
             </h3>
             <span className="text-[11px] font-mono text-[#F5EBD6]/60">
@@ -182,10 +186,10 @@ export const ProgressionPanel = ({
               <div
                 key={achievement.id}
                 title={`${achievement.label}: ${achievement.description} (+${achievement.xp} XP)`}
-                className={`flex min-h-[54px] flex-col items-center justify-center rounded border px-1.5 py-1.5 text-center ${
+                className={`flex min-h-[54px] flex-col items-center justify-center border-2 px-1.5 py-1.5 text-center ${
                   achievement.unlocked
-                    ? 'border-[#D4A843]/60 bg-[#D4A843]/10 text-[#D4A843]'
-                    : 'border-[#F5EBD6]/10 bg-[#091828]/60 text-[#F5EBD6]/35'
+                    ? 'border-[#a67c2a] bg-[#D4A843]/10 text-[#D4A843]'
+                    : 'border-[#243a57] bg-[#091828]/60 text-[#F5EBD6]/35'
                 }`}
               >
                 <span className="text-base leading-none">
@@ -199,9 +203,9 @@ export const ProgressionPanel = ({
           </div>
         </div>
 
-        <div className="border-b border-[#F5EBD6]/12 p-3">
+        <div className="border-b-2 border-[#1d3149] p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold tracking-[0.14em] text-[#D4A843]">
+            <h3 className="px-label text-[9px] font-bold text-[#D4A843]">
               TODAY&apos;S TOP THIEVES
             </h3>
             <span className="text-[11px] font-mono text-[#F5EBD6]/60">
@@ -217,10 +221,10 @@ export const ProgressionPanel = ({
               {leaderboard.map((entry) => (
                 <div
                   key={`${entry.rank}-${entry.username}`}
-                  className={`flex items-center justify-between rounded px-2 py-1.5 text-xs font-mono ${
+                  className={`flex items-center justify-between border-2 px-2 py-1.5 font-mono text-[9px] ${
                     entry.isCurrentUser
-                      ? 'bg-[#D4A843]/15 text-[#D4A843]'
-                      : 'bg-[#091828]/70 text-[#F5EBD6]/80'
+                      ? 'border-[#a67c2a] bg-[#D4A843]/15 text-[#D4A843]'
+                      : 'border-[#1d3149] bg-[#091828]/70 text-[#F5EBD6]/80'
                   }`}
                 >
                   <span className="w-6 shrink-0">#{entry.rank}</span>
@@ -239,26 +243,26 @@ export const ProgressionPanel = ({
         </div>
 
         <div className="grid grid-cols-4 gap-1.5 p-3 text-center">
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[11px] font-mono text-[#F5EBD6]/60">BEST</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">BEST</div>
             <div className="text-xs font-bold text-[#F5EBD6]">
               {profile.bestScore}
             </div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[11px] font-mono text-[#F5EBD6]/60">GRADE</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">GRADE</div>
             <div className="text-xs font-bold text-[#D4A843]">
               {profile.bestGrade ?? '—'}
             </div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[11px] font-mono text-[#F5EBD6]/60">MOVES</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">MOVES</div>
             <div className="text-xs font-bold text-[#F5EBD6]">
               {profile.bestMoves ?? '—'}
             </div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-[11px] font-mono text-[#F5EBD6]/60">RUNS</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">RUNS</div>
             <div className="text-xs font-bold text-[#F5EBD6]">
               {profile.totalRuns}
             </div>
@@ -284,23 +288,23 @@ export const RunRewardsCard = ({
 }: RunRewardsCardProps) => {
   const me = leaderboard.find((entry) => entry.isCurrentUser);
   return (
-    <div className="animate-reward-pop rounded-lg border-2 border-[#D4A843]/70 bg-[#0D2034] p-3.5 shadow-xl">
+    <div className="animate-reward-pop px-panel px-panel--gold p-3.5">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-mono tracking-[0.16em] text-[#D4A843]">
+          <p className="px-label text-[9px] text-[#D4A843]">
             RUN REWARDS
           </p>
           <div className="flex items-baseline gap-1">
-            <span className="text-2xl font-black text-[#D4A843]">
+            <span className="px-title text-2xl font-bold text-[#D4A843]">
               +{reward.xpEarned}
             </span>
-            <span className="text-xs font-mono text-[#F5EBD6]/70">XP</span>
+            <span className="font-mono text-[10px] text-[#F5EBD6]/70">XP</span>
           </div>
         </div>
         <div className="text-right">
-          <div className="text-[11px] font-mono text-[#F5EBD6]/60">RANK</div>
+          <div className="font-mono text-[8px] text-[#F5EBD6]/60">RANK</div>
           <div
-            className="text-sm font-black"
+            className="text-sm font-bold"
             style={{ color: profile.rank.accent }}
           >
             {profile.rank.level} · {profile.rank.title}
@@ -309,24 +313,23 @@ export const RunRewardsCard = ({
       </div>
 
       {reward.leveledUp && (
-        <div className="mt-2 animate-badge-glow rounded border border-[#D4A843] bg-[#D4A843]/20 px-2 py-1 text-center text-xs font-black tracking-wider text-[#D4A843]">
+        <div className="mt-2 animate-badge-glow border-2 border-[#D4A843] bg-[#D4A843]/20 px-2 py-1 text-center font-mono text-[9px] font-bold text-[#D4A843]">
           LEVEL UP → {reward.rankAfter.title.toUpperCase()}
         </div>
       )}
 
       {reward.offline && (
-        <div className="mt-2 rounded border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-2.5 py-1.5 text-xs font-mono leading-snug text-[#F59E0B]">
+        <div className="mt-2 border-2 border-[#F59E0B]/50 bg-[#F59E0B]/10 px-2.5 py-1.5 font-mono text-[9px] leading-snug text-[#F59E0B]">
           OFFLINE REWARD · progress could not sync. Replay once connected to
           save it.
         </div>
       )}
 
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#F5EBD6]/10">
-        <div
-          className="h-full rounded-full transition-all duration-700"
+      <div className="px-bar mt-2">
+        <span
           style={{
             width: `${Math.round(profile.rank.progress * 100)}%`,
-            background: profile.rank.accent,
+            backgroundColor: profile.rank.accent,
           }}
         />
       </div>
@@ -342,12 +345,12 @@ export const RunRewardsCard = ({
       {(reward.isPersonalBest || reward.streakMilestone) && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {reward.isPersonalBest && (
-            <span className="rounded border border-[#2AA198]/60 bg-[#2AA198]/15 px-2 py-0.5 text-[11px] font-mono font-bold text-[#2AA198]">
+            <span className="px-chip text-[#2AA198]">
               NEW PERSONAL BEST · {reward.bestScore}
             </span>
           )}
           {reward.streakMilestone && (
-            <span className="rounded border border-[#E85D3F]/60 bg-[#E85D3F]/15 px-2 py-0.5 text-[11px] font-mono font-bold text-[#E85D3F]">
+            <span className="px-chip text-[#E85D3F]">
               {reward.streakMilestone.label.toUpperCase()}
             </span>
           )}
@@ -355,11 +358,11 @@ export const RunRewardsCard = ({
       )}
 
       {reward.xpAwards.length > 0 && (
-        <div className="mt-2 space-y-0.5 rounded bg-[#091828]/70 px-2.5 py-2">
+        <div className="px-inset mt-2 space-y-0.5 px-2.5 py-2">
           {reward.xpAwards.map((award, index) => (
             <div
               key={`${award.label}-${index}`}
-              className="flex items-center justify-between text-xs font-mono"
+              className="flex items-center justify-between font-mono text-[9px]"
             >
               <span className="text-[#F5EBD6]/75">{award.label}</span>
               <span className="text-[#D4A843]">+{award.xp}</span>
@@ -373,12 +376,12 @@ export const RunRewardsCard = ({
           {reward.newlyCompletedMissions.map((mission) => (
             <div
               key={mission.id}
-              className="flex items-center justify-between rounded border border-[#4ADE80]/40 bg-[#0F2C22]/70 px-2.5 py-1.5 text-xs"
+              className="flex items-center justify-between border-2 border-[#4ADE80]/40 bg-[#0F2C22]/70 px-2.5 py-1.5 text-[11px]"
             >
               <span className="font-bold text-[#4ADE80]">
                 ✓ CONTRACT: {mission.label}
               </span>
-              <span className="font-mono text-[#4ADE80]">
+              <span className="font-mono text-[8px] text-[#4ADE80]">
                 +{mission.rewardXp} XP
               </span>
             </div>
@@ -391,12 +394,12 @@ export const RunRewardsCard = ({
           {reward.newlyUnlockedAchievements.map((achievement) => (
             <div
               key={achievement.id}
-              className="animate-badge-glow flex items-center justify-between rounded border border-[#D4A843]/60 bg-[#D4A843]/10 px-2.5 py-1.5 text-xs"
+              className="animate-badge-glow flex items-center justify-between border-2 border-[#a67c2a] bg-[#D4A843]/10 px-2.5 py-1.5 text-[11px]"
             >
               <span className="font-bold text-[#D4A843]">
                 {achievement.icon} BADGE: {achievement.label}
               </span>
-              <span className="font-mono text-[#D4A843]">
+              <span className="font-mono text-[8px] text-[#D4A843]">
                 +{achievement.xp} XP
               </span>
             </div>
@@ -405,7 +408,7 @@ export const RunRewardsCard = ({
       )}
 
       {me && (
-        <div className="mt-2 flex items-center justify-between rounded border border-[#2AA198]/40 bg-[#2AA198]/10 px-2.5 py-1.5 text-xs font-mono">
+        <div className="mt-2 flex items-center justify-between border-2 border-[#1f6d68] bg-[#2AA198]/10 px-2.5 py-1.5 font-mono text-[9px]">
           <span className="text-[#2AA198]">TODAY&apos;S LEADERBOARD</span>
           <span className="font-bold text-[#F5EBD6]">
             #{me.rank} · {me.score} pts
@@ -414,7 +417,7 @@ export const RunRewardsCard = ({
       )}
 
       {reward.xpEarned === 0 && (
-        <p className="mt-2 text-xs font-mono leading-snug text-[#F5EBD6]/65">
+        <p className="mt-2 font-mono text-[9px] leading-snug text-[#F5EBD6]/65">
           Best run already banked. Beat it for more XP.
         </p>
       )}
@@ -422,7 +425,7 @@ export const RunRewardsCard = ({
       <button
         type="button"
         onClick={onOpenProgress}
-        className="mt-2.5 w-full min-h-[44px] rounded border border-[#D4A843]/45 bg-[#D4A843]/10 py-2 text-xs font-mono font-bold tracking-wider text-[#D4A843] cursor-pointer hover:bg-[#D4A843]/20"
+        className="px-btn px-btn--ghost mt-2.5 w-full min-h-[44px] py-2 text-[10px] font-bold text-[#D4A843]"
       >
         VIEW AGENT FILE →
       </button>

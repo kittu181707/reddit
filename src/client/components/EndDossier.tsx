@@ -18,6 +18,7 @@ import type {
   TrapReport,
 } from '../../shared/types';
 import { sound } from '../audio';
+import { PixelFlame } from './PixelSprites';
 import { NextCaseCountdown, RunRewardsCard } from './Progression';
 import { VaultBoard } from './VaultBoard';
 
@@ -177,14 +178,14 @@ export const EndDossier = ({
   return (
     <div className="w-full max-w-[560px] mx-auto px-3 py-3 flex flex-col gap-3">
       {/* Main Dossier Card */}
-      <div className="rounded-lg border-2 border-[#D4A843]/75 bg-[#0D2034] p-3.5 shadow-xl">
-        <div className="flex items-start justify-between gap-2 border-b border-[#F5EBD6]/15 pb-3">
+      <div className="px-panel px-panel--gold p-3.5">
+        <div className="flex items-start justify-between gap-2 border-b-2 border-[#1d3149] pb-3">
           <div className="min-w-0">
-            <p className="text-xs font-mono tracking-wider text-[#D4A843] truncate">
+            <p className="truncate font-mono text-[9px] text-[#D4A843]">
               CASE #{String(heist.caseNumber).padStart(3, '0')} · {heist.codename}
             </p>
             <h2
-              className={`text-xl font-black tracking-wide mt-0.5 ${
+              className={`px-title mt-1 text-xl font-bold ${
                 isEscaped ? 'text-[#4ADE80]' : 'text-[#E85D3F]'
               }`}
             >
@@ -195,18 +196,18 @@ export const EndDossier = ({
                 {rank} ({cumulativeClears} clears)
               </span>
               {streak > 0 && (
-                <span className="text-[#FB923C] font-semibold">
-                  🔥 {streak}d streak
+                <span className="flex items-center gap-1 font-semibold text-[#FB923C]">
+                  <PixelFlame size={9} /> {streak}d streak
                 </span>
               )}
             </div>
           </div>
 
-          <div className="animate-stamp-slam flex flex-col items-center justify-center w-14 h-14 shrink-0 rounded-md border-2 border-[#D4A843] bg-[#091828] shadow-md">
-            <span className="text-[10px] font-mono text-[#F5EBD6]/70">
+          <div className="animate-stamp-slam flex h-14 w-14 shrink-0 flex-col items-center justify-center border-[3px] border-[#D4A843] bg-[#091828] shadow-[0_3px_0_#03060c]">
+            <span className="font-mono text-[8px] text-[#F5EBD6]/70">
               GRADE
             </span>
-            <span className="text-2xl font-black text-[#D4A843] leading-none">
+            <span className="px-title text-2xl font-bold leading-none text-[#D4A843]">
               {grade}
             </span>
           </div>
@@ -214,26 +215,26 @@ export const EndDossier = ({
 
         {/* Stats Grid */}
         <div className="grid grid-cols-4 gap-2 my-3 text-center">
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-xs font-mono text-[#F5EBD6]/65">SCORE</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">SCORE</div>
             <div className="text-sm font-bold text-[#F5EBD6]">
               {displayScore}
             </div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-xs font-mono text-[#F5EBD6]/65">MOVES</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">MOVES</div>
             <div className="text-sm font-bold text-[#F5EBD6]">
               {clearedFloors.length > 0
                 ? `${totalMoves}/${totalPar}`
                 : `${caughtOutcome?.moves ?? 0}/${heist.floors[0].par}`}
             </div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-xs font-mono text-[#F5EBD6]/65">HEAT</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">HEAT</div>
             <div className="text-sm font-bold text-[#E85D3F]">{totalHeat}</div>
           </div>
-          <div className="rounded bg-[#091828]/80 p-2">
-            <div className="text-xs font-mono text-[#F5EBD6]/65">STREAK</div>
+          <div className="px-inset p-2">
+            <div className="font-mono text-[8px] text-[#F5EBD6]/60">STREAK</div>
             <div className="text-sm font-bold text-[#2AA198]">{streak}d</div>
           </div>
         </div>
@@ -243,10 +244,10 @@ export const EndDossier = ({
           {objectives.map((obj) => (
             <div
               key={obj.id}
-              className={`rounded border px-2 py-1.5 text-center text-xs font-mono leading-tight ${
+              className={`border-2 px-2 py-1.5 text-center font-mono text-[9px] leading-tight ${
                 obj.achieved
-                  ? 'border-[#4ADE80]/60 bg-[#133224] text-[#4ADE80] font-semibold'
-                  : 'border-[#F5EBD6]/15 bg-[#091828]/60 text-[#F5EBD6]/55'
+                  ? 'border-[#2c7a4b] bg-[#133224] font-semibold text-[#4ADE80]'
+                  : 'border-[#243a57] bg-[#091828]/60 text-[#F5EBD6]/55'
               }`}
             >
               <div>{obj.achieved ? '✓ STAMP' : '○'}</div>
@@ -256,7 +257,7 @@ export const EndDossier = ({
         </div>
 
         {/* Real Crowd Telemetry (No Fake Counts) */}
-        <div className="rounded bg-[#091828]/60 border border-[#F5EBD6]/10 px-3 py-2 text-xs text-[#F5EBD6]/90 space-y-1">
+        <div className="px-inset space-y-1 border-[#243a57] px-3 py-2 text-[11px] leading-snug text-[#F5EBD6]/90">
           {hasEnoughCrowdData ? (
             <>
               {isEscaped && beatPct !== null ? (
@@ -298,7 +299,7 @@ export const EndDossier = ({
         </div>
 
         {/* Route Glyph */}
-        <div className="mt-3 rounded bg-[#091828] px-2.5 py-2 font-mono text-xs text-[#2AA198] border border-[#2AA198]/30 break-all">
+        <div className="px-inset mt-3 break-all px-2.5 py-2 font-mono text-[9px] text-[#2AA198]">
           {glyph}
         </div>
 
@@ -307,7 +308,7 @@ export const EndDossier = ({
           <button
             type="button"
             onClick={onOpenRaidQueue}
-            className="w-full min-h-[44px] py-2.5 rounded-md bg-[#D4A843] hover:bg-[#E2B957] text-[#091828] font-bold text-xs tracking-wider uppercase cursor-pointer transition"
+            className="px-btn px-btn--gold w-full min-h-[44px] py-2.5 text-[10px] font-bold tracking-wider"
           >
             Raid 3 Curated Vaults
           </button>
@@ -319,7 +320,7 @@ export const EndDossier = ({
                 setPlantingOpen((v) => !v);
                 setPreviewOpen(false);
               }}
-              className="min-h-[44px] py-2 px-2 rounded-md border border-[#2AA198]/70 bg-[#2AA198]/15 hover:bg-[#2AA198]/25 text-[#2AA198] font-semibold text-xs cursor-pointer transition"
+              className="px-btn px-btn--teal min-h-[44px] px-2 py-2 text-[9px] font-bold"
             >
               {plantedTomorrow ? 'Update Trap' : 'Plant Trap'}
             </button>
@@ -341,7 +342,7 @@ export const EndDossier = ({
                 setShareStatus(res.ok ? 'shared' : 'error');
                 setShareMsg(res.message);
               }}
-              className="min-h-[44px] py-2 px-2 rounded-md border border-[#F5EBD6]/35 bg-[#091828] hover:bg-[#17324D] disabled:opacity-55 text-[#F5EBD6] font-semibold text-xs cursor-pointer transition"
+              className="px-btn px-btn--ghost min-h-[44px] px-2 py-2 text-[9px] font-bold disabled:opacity-55"
             >
               {shareStatus === 'pending'
                 ? 'Sharing...'
@@ -371,7 +372,7 @@ export const EndDossier = ({
                 setPreviewOpen((v) => !v);
                 setPlantingOpen(false);
               }}
-              className="min-h-[44px] py-2 px-2 rounded border border-[#D4A843]/45 bg-[#091828] hover:bg-[#17324D] text-[#D4A843] text-xs font-mono cursor-pointer transition"
+              className="px-btn px-btn--ghost min-h-[44px] px-2 py-2 text-[9px] text-[#D4A843]"
             >
               {previewOpen ? 'Hide Ghost' : 'Inspect Ghost'}
             </button>
@@ -385,7 +386,7 @@ export const EndDossier = ({
                 setSubStatus(res.ok ? 'subscribed' : 'error');
                 setSubMsg(res.message);
               }}
-              className="min-h-[44px] py-2 px-2 rounded border border-[#F5EBD6]/25 bg-[#091828] hover:bg-[#17324D] disabled:opacity-65 text-[#F5EBD6]/90 text-xs font-mono cursor-pointer transition"
+              className="px-btn px-btn--ghost min-h-[44px] px-2 py-2 text-[9px] text-[#F5EBD6]/90 disabled:opacity-65"
             >
               {subStatus === 'pending'
                 ? 'Joining...'
@@ -405,18 +406,18 @@ export const EndDossier = ({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-mono text-[#F5EBD6]/75">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-[9px] text-[#F5EBD6]/75">
             <button
               type="button"
               onClick={onOpenBuilder}
-              className="min-h-[44px] underline hover:text-[#D4A843] cursor-pointer"
+              className="min-h-[44px] underline decoration-dotted underline-offset-4 hover:text-[#D4A843] cursor-pointer"
             >
               Build 6×6 Vault
             </button>
             <button
               type="button"
               onClick={onReplay}
-              className="min-h-[44px] underline hover:text-[#F5EBD6] cursor-pointer"
+              className="min-h-[44px] underline decoration-dotted underline-offset-4 hover:text-[#F5EBD6] cursor-pointer"
             >
               Replay Today
             </button>
@@ -435,14 +436,14 @@ export const EndDossier = ({
           onOpenProgress={onOpenProgress}
         />
       ) : (
-        <div className="rounded-lg border border-[#D4A843]/35 bg-[#0D2034] px-3 py-2.5 text-xs font-mono text-[#F5EBD6]/70">
+        <div className="px-panel px-panel--gold px-3 py-2.5 font-mono text-[9px] text-[#F5EBD6]/70">
           Banking run rewards…
         </div>
       )}
 
       {/* Inline Floor & Ghost Preview */}
       {previewOpen && (
-        <div className="rounded-lg border border-[#D4A843]/60 bg-[#0D2034] p-3 space-y-2.5">
+        <div className="px-panel px-panel--gold space-y-2.5 p-3">
           <div className="flex items-center justify-between">
             <div className="flex gap-1.5">
               {([0, 1, 2] as const).map((idx) => (
@@ -450,10 +451,10 @@ export const EndDossier = ({
                   key={idx}
                   type="button"
                   onClick={() => setPreviewFloorIdx(idx)}
-                  className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono cursor-pointer ${
+                  className={`px-btn min-h-[36px] px-2.5 py-1 text-[9px] ${
                     previewFloorIdx === idx
-                      ? 'bg-[#D4A843] text-[#091828] font-bold'
-                      : 'bg-[#091828] text-[#F5EBD6]/75'
+                      ? 'px-btn--gold font-bold'
+                      : 'px-btn--ghost text-[#F5EBD6]/75'
                   }`}
                 >
                   F{idx + 1}
@@ -463,10 +464,10 @@ export const EndDossier = ({
             <button
               type="button"
               onClick={() => setPreviewGhost((g) => !g)}
-              className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono border cursor-pointer ${
+              className={`px-btn min-h-[36px] px-2.5 py-1 text-[8px] ${
                 previewGhost
-                  ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                  : 'border-[#F5EBD6]/25 bg-[#091828] text-[#F5EBD6]/75'
+                  ? 'px-btn--gold font-bold'
+                  : 'px-btn--ghost text-[#F5EBD6]/75'
               }`}
             >
               GHOST {previewGhost ? 'ON' : 'OFF'}
@@ -492,9 +493,9 @@ export const EndDossier = ({
 
       {/* Inline 20-Second Trap Planter (Previewing Tomorrow's Vault) */}
       {plantingOpen && (
-        <div className="rounded-lg border border-[#2AA198]/60 bg-[#0D2034] p-3 space-y-2.5">
+        <div className="px-panel px-panel--teal space-y-2.5 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold tracking-wider uppercase text-[#2AA198]">
+            <span className="px-label text-[9px] font-bold text-[#2AA198]">
               Trap · {tomorrowDayKey}
             </span>
             <div className="flex gap-1.5">
@@ -509,10 +510,10 @@ export const EndDossier = ({
                     );
                     setPlantMsg(null);
                   }}
-                  className={`min-h-[36px] px-2.5 py-1 rounded text-xs font-mono cursor-pointer ${
+                  className={`px-btn min-h-[36px] px-2.5 py-1 text-[9px] ${
                     plantFloorIdx === idx
-                      ? 'bg-[#2AA198] text-[#091828] font-bold'
-                      : 'bg-[#091828] text-[#F5EBD6]/75'
+                      ? 'px-btn--teal font-bold'
+                      : 'px-btn--ghost text-[#F5EBD6]/75'
                   }`}
                 >
                   Floor {idx}
@@ -521,7 +522,7 @@ export const EndDossier = ({
             </div>
           </div>
 
-          <p className="text-xs text-[#F5EBD6]/80">
+          <p className="text-[11px] leading-snug text-[#F5EBD6]/80">
             Tap a teal slot on tomorrow’s blueprint, choose a trap, and our
             solver verifies the vault stays fair.
           </p>
@@ -567,10 +568,10 @@ export const EndDossier = ({
                 key={k}
                 type="button"
                 onClick={() => setPiece(k)}
-                className={`min-h-[40px] py-1.5 rounded text-xs font-mono cursor-pointer border ${
+                className={`px-btn min-h-[40px] py-1.5 text-[8px] ${
                   piece === k
-                    ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                    : 'border-[#F5EBD6]/20 bg-[#091828] text-[#F5EBD6]/80'
+                    ? 'px-btn--gold font-bold'
+                    : 'px-btn--ghost text-[#F5EBD6]/80'
                 }`}
               >
                 {label}
@@ -582,7 +583,7 @@ export const EndDossier = ({
             type="button"
             disabled={busy || !selectedSlot}
             onClick={handlePlantSubmit}
-            className="w-full min-h-[44px] py-2 rounded bg-[#2AA198] hover:bg-[#35B8AE] disabled:opacity-50 text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
+            className="px-btn px-btn--teal w-full min-h-[44px] py-2 text-[10px] font-bold disabled:opacity-50"
           >
             {busy ? 'Verifying with Solver...' : 'Arm Trap for Tomorrow'}
           </button>

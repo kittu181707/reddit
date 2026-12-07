@@ -74,3 +74,54 @@ export const PixelSprite = ({
     </g>
   );
 };
+
+const FLAME_PALETTE: Readonly<Record<string, string>> = {
+  o: '#e85d3f',
+  y: '#f59e0b',
+  w: '#fde68a',
+};
+
+const FLAME_GRID: readonly string[] = [
+  '...o...',
+  '..ooo..',
+  '..ooo..',
+  '.ooyoo.',
+  '.oywyo.',
+  'oywwwyo',
+  '.oywyo.',
+  '..ooo..',
+];
+
+type PixelFlameProps = {
+  size?: number;
+  className?: string;
+};
+
+export const PixelFlame = ({ size = 10, className }: PixelFlameProps) => {
+  const width = FLAME_GRID[0]?.length ?? 0;
+  const height = FLAME_GRID.length;
+  const runs = buildRuns(FLAME_GRID, FLAME_PALETTE);
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width={size}
+      height={(size * height) / width}
+      className={className}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      style={{ display: 'inline-block', verticalAlign: '-1px' }}
+    >
+      {runs.map((r, idx) => (
+        <rect
+          key={idx}
+          x={r.x}
+          y={r.y}
+          width={r.w}
+          height={1}
+          fill={r.fill}
+        />
+      ))}
+    </svg>
+  );
+};

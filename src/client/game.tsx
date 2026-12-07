@@ -703,21 +703,21 @@ export const App = () => {
       <header className="w-full max-w-[560px] mx-auto px-3 pt-3 pb-1 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-black tracking-widest text-[#D4A843]">
+            <span className="px-title text-[13px] font-bold text-[#D4A843]">
               VAULTLINE
             </span>
-            <span className="text-xs font-mono text-[#F5EBD6]/70">
+            <span className="font-mono text-[10px] text-[#F5EBD6]/60">
               #{String(heist.caseNumber).padStart(3, '0')}
             </span>
           </div>
-          <div className="text-[10px] font-mono leading-tight text-[#2AA198]">
+          <div className="mt-0.5 font-mono text-[9px] leading-relaxed text-[#2AA198]">
             <div className="truncate">
               {screen === 'raid' && activeRaid
                 ? `RAID · ${activeRaid.titlePreset}`
                 : heist.codename}
             </div>
             {!(screen === 'raid' && activeRaid) && (
-              <div className="truncate text-[#F5EBD6]/50">
+              <div className="truncate text-[#F5EBD6]/45">
                 {heist.modifier.label}
               </div>
             )}
@@ -738,10 +738,10 @@ export const App = () => {
                 setScreen('raid');
               }
             }}
-            className={`min-h-[40px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${
+            className={`px-btn min-h-[40px] px-2.5 py-1 text-[10px] ${
               screen === 'raid'
-                ? 'border-[#D4A843] bg-[#D4A843]/20 text-[#D4A843] font-bold'
-                : 'border-[#D4A843]/40 bg-[#091828]/80 text-[#D4A843]'
+                ? 'px-btn--gold font-bold'
+                : 'px-btn--ghost text-[#D4A843]'
             }`}
             title={screen === 'raid' ? 'Return to Daily Heist' : 'Open Raid Queue'}
           >
@@ -754,7 +754,7 @@ export const App = () => {
               setAudioMode(next);
               if (next !== 'muted') sound.playUi();
             }}
-            className="min-h-[40px] px-2.5 py-1 rounded border border-[#F5EBD6]/20 bg-[#091828]/80 text-xs font-mono cursor-pointer"
+            className="px-btn px-btn--ghost min-h-[40px] px-2.5 py-1 text-[10px]"
             title="Cycle audio: full score, SFX only, muted"
             aria-label={`Audio mode: ${audioMode}`}
           >
@@ -764,7 +764,7 @@ export const App = () => {
             <button
               type="button"
               onClick={handleRestartFloor}
-              className="min-h-[40px] min-w-[40px] px-2.5 py-1 rounded border border-[#F5EBD6]/20 bg-[#091828]/80 text-sm font-mono cursor-pointer"
+              className="px-btn px-btn--ghost min-h-[40px] min-w-[40px] px-2.5 py-1 text-sm"
               title="Restart floor"
             >
               ↺
@@ -783,7 +783,7 @@ export const App = () => {
             }`}
           >
             {/* Floor HUD */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-[#091828]/85 border border-[#F5EBD6]/15 px-3 py-1.5 text-xs font-mono">
+            <div className="px-panel flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 text-[10px] font-mono">
               <span>
                 FLOOR <strong className="text-[#D4A843]">{floorIdx + 1}/3</strong>
               </span>
@@ -801,10 +801,10 @@ export const App = () => {
               <button
                 type="button"
                 onClick={() => setShowGhost((g) => !g)}
-                className={`min-h-[32px] px-2 py-0.5 rounded text-xs border cursor-pointer ${
+                className={`px-btn min-h-[30px] px-2 py-0.5 text-[9px] ${
                   showGhost
-                    ? 'border-[#D4A843] text-[#D4A843] font-bold'
-                    : 'border-[#F5EBD6]/25 text-[#F5EBD6]/75'
+                    ? 'px-btn--gold'
+                    : 'px-btn--ghost text-[#F5EBD6]/70'
                 }`}
               >
                 GHOST
@@ -812,7 +812,7 @@ export const App = () => {
             </div>
 
             {/* 1-Line Contextual Hint */}
-            <div className="min-h-[32px] text-center text-xs text-[#F5EBD6]/90 px-1 flex items-center justify-center">
+            <div className="min-h-[30px] px-1 text-center text-[12px] leading-snug text-[#F5EBD6]/85 flex items-center justify-center">
               {playState.status === 'playing' && playHintText}
             </div>
 
@@ -832,24 +832,24 @@ export const App = () => {
             />
 
             {/* Compact Legend */}
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-[#F5EBD6]/70">
+            <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[9px] text-[#F5EBD6]/60">
               <span>Tap tile = Step</span>
-              <span>·</span>
+              <span className="text-[#F5EBD6]/25">·</span>
               <span>Tap self = Wait</span>
-              <span>·</span>
+              <span className="text-[#F5EBD6]/25">·</span>
               <span className="text-[#2AA198]">Teal = Vent (+Heat)</span>
             </div>
 
             {/* Caught Overlay Banner (after brief 350ms alert beat) */}
             {playState.status === 'caught' && caughtBannerVisible && (
-              <div className="rounded-md border border-[#E85D3F] bg-[#2D1114]/95 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="px-panel px-panel--danger p-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-[#E85D3F] uppercase">
+                  <div className="px-label text-[10px] font-bold text-[#E85D3F]">
                     {playState.caughtBy === 'laser'
                       ? 'Tripped Security Laser'
                       : 'Caught by Police'}
                   </div>
-                  <div className="text-xs text-[#F5EBD6]/80">
+                  <div className="mt-1 text-[12px] text-[#F5EBD6]/80">
                     Retry this floor or file your dossier.
                   </div>
                 </div>
@@ -857,14 +857,14 @@ export const App = () => {
                   <button
                     type="button"
                     onClick={handleCashOut}
-                    className="min-h-[44px] px-3 py-1.5 rounded border border-[#F5EBD6]/35 bg-[#091828] text-[#F5EBD6] font-semibold text-xs cursor-pointer"
+                    className="px-btn px-btn--ghost min-h-[44px] px-2.5 py-1.5 text-[9px]"
                   >
                     File Dossier
                   </button>
                   <button
                     type="button"
                     onClick={handleRestartFloor}
-                    className="min-h-[44px] px-3.5 py-1.5 rounded bg-[#E85D3F] text-[#091828] font-bold text-xs uppercase cursor-pointer"
+                    className="px-btn px-btn--danger min-h-[44px] px-3 py-1.5 text-[10px] font-bold"
                   >
                     Retry
                   </button>
@@ -874,13 +874,13 @@ export const App = () => {
 
             {/* Cleared Overlay Banner */}
             {playState.status === 'cleared' && (
-              <div className="rounded-md border border-[#4ADE80] bg-[#0F2C22]/95 p-3 flex flex-col gap-2">
+              <div className="px-panel px-panel--green p-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs font-bold text-[#4ADE80] uppercase">
+                    <div className="px-label text-[10px] font-bold text-[#4ADE80]">
                       Floor {floorIdx + 1} Cleared!
                     </div>
-                    <div className="text-xs font-mono text-[#F5EBD6]/85">
+                    <div className="mt-1 font-mono text-[9px] text-[#F5EBD6]/80">
                       {playState.turn} moves (Par {activeFloor.par})
                       {playState.hasBonus ? ' · +Bonus Ruby' : ''}
                     </div>
@@ -891,7 +891,7 @@ export const App = () => {
                   <button
                     type="button"
                     onClick={handleAdvanceFloor}
-                    className="flex-1 min-h-[44px] py-2 rounded bg-[#D4A843] hover:bg-[#E2B957] text-[#091828] font-bold text-xs uppercase tracking-wider cursor-pointer"
+                    className="px-btn px-btn--gold flex-1 min-h-[44px] py-2 text-[10px] font-bold tracking-wider"
                   >
                     {floorIdx < 2
                       ? `Push to Floor ${floorIdx + 2} →`
@@ -901,7 +901,7 @@ export const App = () => {
                     <button
                       type="button"
                       onClick={handleCashOut}
-                      className="min-h-[44px] px-3.5 py-2 rounded border border-[#F5EBD6]/35 bg-[#091828] text-xs font-semibold cursor-pointer"
+                      className="px-btn px-btn--ghost min-h-[44px] px-3 py-2 text-[10px]"
                     >
                       Cash Out
                     </button>
@@ -965,17 +965,17 @@ export const App = () => {
               <>
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-[10px] font-mono tracking-widest text-[#D4A843] uppercase">
+                    <p className="px-label text-[9px] text-[#D4A843]">
                       Curated Queue
                     </p>
-                    <h2 className="text-base font-bold">Raid 3 Vaults</h2>
+                    <h2 className="px-title text-base font-bold">Raid 3 Vaults</h2>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
                       setScreen(heistCompleted ? 'dossier' : 'play')
                     }
-                    className="px-2.5 py-1 rounded border border-[#F5EBD6]/25 text-xs font-mono cursor-pointer"
+                    className="px-btn px-btn--ghost min-h-[36px] px-2.5 py-1 text-[10px]"
                   >
                     Back
                   </button>
@@ -985,24 +985,24 @@ export const App = () => {
                   {initData.raidQueue.map((vault) => (
                     <div
                       key={vault.id}
-                      className="rounded-lg border border-[#D4A843]/40 bg-[#0D2034] p-3 flex items-center justify-between gap-2"
+                      className="px-panel p-3 flex items-center justify-between gap-2"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-bold text-[#F5EBD6]">
+                          <span className="truncate text-[14px] font-bold text-[#F5EBD6]">
                             {vault.titlePreset}
                           </span>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                            className={`px-chip shrink-0 ${
                               vault.isHouse
-                                ? 'border-[#D4A843]/50 bg-[#D4A843]/15 text-[#D4A843]'
-                                : 'border-[#2AA198]/50 bg-[#2AA198]/15 text-[#2AA198]'
+                                ? 'text-[#D4A843]'
+                                : 'text-[#2AA198]'
                             }`}
                           >
                             {vault.isHouse ? 'HOUSE VAULT' : 'COMMUNITY'}
                           </span>
                         </div>
-                        <div className="text-[11px] font-mono text-[#F5EBD6]/65 mt-0.5">
+                        <div className="mt-1 font-mono text-[9px] text-[#F5EBD6]/60">
                           by {vault.author} · Par {vault.floor.par} ·{' '}
                           {Math.round(
                             (vault.clears / Math.max(1, vault.attempts)) * 100
@@ -1018,7 +1018,7 @@ export const App = () => {
                           setRaidShowGhost(false);
                           setRaidAttemptReported(false);
                         }}
-                        className="px-3 py-1.5 rounded bg-[#D4A843] text-[#091828] font-bold text-xs uppercase cursor-pointer shrink-0"
+                        className="px-btn px-btn--gold shrink-0 px-3 py-1.5 text-[10px] font-bold"
                       >
                         Raid
                       </button>
@@ -1028,7 +1028,7 @@ export const App = () => {
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between rounded-md bg-[#091828]/85 border border-[#F5EBD6]/15 px-3 py-1.5 text-xs font-mono">
+                <div className="px-panel flex items-center justify-between px-3 py-1.5 text-[10px] font-mono">
                   <span>
                     MOVES{' '}
                     <strong className="text-[#F5EBD6]">
@@ -1042,10 +1042,10 @@ export const App = () => {
                     <button
                       type="button"
                       onClick={() => setRaidShowGhost((g) => !g)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
+                      className={`px-btn min-h-[30px] px-2 py-0.5 text-[9px] ${
                         raidShowGhost
-                          ? 'border-[#D4A843] text-[#D4A843]'
-                          : 'border-[#F5EBD6]/20 text-[#F5EBD6]/60'
+                          ? 'px-btn--gold'
+                          : 'px-btn--ghost text-[#F5EBD6]/65'
                       }`}
                     >
                       GHOST
@@ -1057,14 +1057,14 @@ export const App = () => {
                         setRaidState(null);
                         setRaidAttemptReported(false);
                       }}
-                      className="px-2 py-0.5 rounded border border-[#F5EBD6]/25 cursor-pointer"
+                      className="px-btn px-btn--ghost min-h-[30px] px-2 py-0.5 text-[9px]"
                     >
                       Queue
                     </button>
                   </div>
                 </div>
 
-                <div className="min-h-[20px] text-center text-[11px] text-[#F5EBD6]/80 px-1">
+                <div className="min-h-[20px] px-1 text-center text-[12px] leading-snug text-[#F5EBD6]/80">
                   {raidState?.hasLoot
                     ? 'Diamond secured — slip into the green EXIT.'
                     : activeRaid.floor.hint}
@@ -1084,14 +1084,14 @@ export const App = () => {
                 )}
 
                 {raidState?.status === 'caught' && (
-                  <div className="rounded border border-[#E85D3F] bg-[#2D1114] p-2.5 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#E85D3F]">
+                  <div className="px-panel px-panel--danger flex items-center justify-between gap-2 p-2.5">
+                    <span className="px-label text-[10px] font-bold text-[#E85D3F]">
                       Caught in {activeRaid.titlePreset}!
                     </span>
                     <button
                       type="button"
                       onClick={handleRestartFloor}
-                      className="px-3 py-1 rounded bg-[#E85D3F] text-[#091828] font-bold text-xs cursor-pointer"
+                      className="px-btn px-btn--danger px-3 py-1 text-[10px] font-bold"
                     >
                       Retry
                     </button>
@@ -1099,8 +1099,8 @@ export const App = () => {
                 )}
 
                 {raidState?.status === 'cleared' && (
-                  <div className="rounded border border-[#4ADE80] bg-[#0F2C22] p-2.5 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#4ADE80]">
+                  <div className="px-panel px-panel--green flex items-center justify-between gap-2 p-2.5">
+                    <span className="px-label text-[10px] font-bold text-[#4ADE80]">
                       Cracked in {raidState.turn} moves!
                     </span>
                     <button
@@ -1110,7 +1110,7 @@ export const App = () => {
                         setRaidState(null);
                         setRaidAttemptReported(false);
                       }}
-                      className="px-3 py-1 rounded bg-[#4ADE80] text-[#091828] font-bold text-xs cursor-pointer"
+                      className="px-btn px-btn--green px-3 py-1 text-[10px] font-bold"
                     >
                       Next Vault
                     </button>

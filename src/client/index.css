@@ -1,43 +1,85 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/silkscreen-regular-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/silkscreen-bold-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./assets/fonts/pixelify-sans-latin.woff2') format('woff2');
+}
+
+@theme {
+  --font-sans: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Silkscreen', ui-monospace, 'Courier New', monospace;
+}
+
 @layer base {
   html,
   body {
     background-color: #060a14;
     color: #f5ebd6;
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: contain;
+  }
+
+  strong,
+  b {
+    font-weight: 700;
+  }
+
+  button {
+    font-family: 'Silkscreen', ui-monospace, monospace;
+  }
+
+  input,
+  select,
+  textarea,
+  option {
+    font-family: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
   }
 }
 
 .blueprint-paper {
-  background-color: #070b16;
+  background-color: #070d18;
   background-image:
     radial-gradient(
-      circle at 50% 24%,
-      rgba(56, 189, 248, 0.14) 0%,
-      rgba(30, 41, 82, 0.35) 38%,
-      rgba(7, 11, 22, 0.96) 80%
+      circle at 50% 18%,
+      rgba(42, 161, 152, 0.16) 0%,
+      rgba(20, 36, 60, 0.25) 40%,
+      rgba(7, 13, 24, 0.9) 72%
     ),
     radial-gradient(
-      circle at 18% 82%,
+      circle at 12% 88%,
       rgba(232, 93, 63, 0.1) 0%,
-      transparent 42%
-    ),
-    radial-gradient(
-      circle at 84% 78%,
-      rgba(212, 168, 67, 0.09) 0%,
       transparent 40%
     ),
-    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgba(120, 150, 180, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 150, 180, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(3, 7, 14, 0.5) 0 2px, transparent 2px 6px);
   background-size:
     100% 100%,
     100% 100%,
-    100% 100%,
-    28px 28px,
-    28px 28px;
+    16px 16px,
+    16px 16px,
+    100% 6px;
+  image-rendering: pixelated;
 }
 
 @keyframes shake {
@@ -334,6 +376,226 @@
 
 .animate-vision-breathe {
   animation: vision-breathe 2.9s ease-in-out infinite;
+}
+
+/* ---- Pixel UI kit ---- */
+
+.px-title {
+  font-family: 'Silkscreen', ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-shadow: 2px 2px 0 #03060c;
+}
+
+.px-label {
+  font-family: 'Silkscreen', ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.px-panel {
+  position: relative;
+  background-color: #0b1828;
+  border: 3px solid #314a68;
+  border-radius: 0;
+  box-shadow:
+    0 4px 0 #03060c,
+    inset 0 0 0 2px #08111d;
+}
+
+.px-panel--gold {
+  border-color: #a67c2a;
+  box-shadow:
+    0 4px 0 #03060c,
+    inset 0 0 0 2px rgba(212, 168, 67, 0.14);
+}
+
+.px-panel--teal {
+  border-color: #1f6d68;
+  box-shadow:
+    0 4px 0 #03060c,
+    inset 0 0 0 2px rgba(42, 161, 152, 0.14);
+}
+
+.px-panel--danger {
+  border-color: #a83a2b;
+  background-color: #241012;
+  box-shadow:
+    0 4px 0 #03060c,
+    inset 0 0 0 2px rgba(232, 93, 63, 0.14);
+}
+
+.px-panel--green {
+  border-color: #2c7a4b;
+  background-color: #0b241a;
+  box-shadow:
+    0 4px 0 #03060c,
+    inset 0 0 0 2px rgba(74, 222, 128, 0.12);
+}
+
+.px-inset {
+  background-color: #08111d;
+  border: 2px solid #243a57;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 2px #04080f;
+}
+
+.px-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 2px solid #3a5070;
+  border-radius: 0;
+  background-color: #101f33;
+  color: #f5ebd6;
+  box-shadow: 0 3px 0 #03060c;
+  font-family: 'Silkscreen', ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition:
+    transform 60ms steps(2, end),
+    background-color 120ms linear,
+    filter 120ms linear;
+}
+
+.px-btn:hover {
+  background-color: #172b45;
+}
+
+.px-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #03060c;
+}
+
+.px-btn--gold {
+  background-color: #d4a843;
+  border-color: #f0cd74;
+  color: #0b1020;
+  box-shadow: 0 3px 0 #6b4a12;
+}
+
+.px-btn--gold:hover {
+  background-color: #e2b957;
+}
+
+.px-btn--teal {
+  background-color: #137a73;
+  border-color: #48c2b8;
+  color: #04110f;
+  box-shadow: 0 3px 0 #062f2c;
+}
+
+.px-btn--teal:hover {
+  background-color: #1a8f87;
+}
+
+.px-btn--danger {
+  background-color: #c24a34;
+  border-color: #f08a6c;
+  color: #130505;
+  box-shadow: 0 3px 0 #66200f;
+}
+
+.px-btn--danger:hover {
+  background-color: #d95a42;
+}
+
+.px-btn--green {
+  background-color: #3faf6b;
+  border-color: #7ce39d;
+  color: #04130a;
+  box-shadow: 0 3px 0 #14502c;
+}
+
+.px-btn--green:hover {
+  background-color: #4cc47a;
+}
+
+.px-btn--ghost {
+  background-color: #0b1828;
+  border-color: #3a5070;
+  color: #c9d6e6;
+  box-shadow: 0 3px 0 #03060c;
+}
+
+.px-btn--ghost:hover {
+  background-color: #122338;
+}
+
+.px-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.px-btn:focus-visible,
+.px-panel button:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.px-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 2px solid currentColor;
+  border-radius: 0;
+  padding: 0.1rem 0.4rem;
+  font-family: 'Silkscreen', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  box-shadow: 0 2px 0 #03060c;
+}
+
+.px-bar {
+  position: relative;
+  height: 10px;
+  overflow: hidden;
+  border: 2px solid #2c4462;
+  border-radius: 0;
+  background-color: #0f2033;
+  box-shadow: inset 0 0 0 2px #07111c;
+}
+
+.px-bar > span {
+  display: block;
+  height: 100%;
+  transition: width 400ms steps(6, end);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.18) 0 2px,
+    transparent 2px 5px
+  );
+  background-size: 5px 100%;
+}
+
+.px-divider {
+  height: 2px;
+  border: 0;
+  background-color: #1d3149;
+  box-shadow: 0 1px 0 #03060c;
+}
+
+/* Hard pixel corners everywhere, including legacy utility classes. */
+.rounded,
+.rounded-sm,
+.rounded-md,
+.rounded-lg,
+.rounded-xl,
+.rounded-2xl,
+.rounded-3xl,
+.rounded-full,
+.rounded-t,
+.rounded-b,
+.rounded-l,
+.rounded-r,
+.rounded-tl,
+.rounded-tr,
+.rounded-bl,
+.rounded-br {
+  border-radius: 0 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
