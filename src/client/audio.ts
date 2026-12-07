@@ -2,20 +2,61 @@ import type { Grade } from '../shared/types';
 
 export type AudioMode = 'full' | 'sfx' | 'muted';
 
+type Chord = {
+  bass: number;
+  fifth: number;
+  pad: [number, number, number];
+  arp: [number, number, number, number];
+};
+
 type MusicNodes = {
-  filter: BiquadFilterNode;
-  droneGain: GainNode;
-  pulseGain: GainNode;
-  arpGain: GainNode;
-  heartGain: GainNode;
-  noiseGain: GainNode;
-  lfo: OscillatorNode;
-  lfoGain: GainNode;
-  oscillators: OscillatorNode[];
-  noise: AudioBufferSourceNode;
+  padFilter: BiquadFilterNode;
+  padBus: GainNode;
+  bassBus: GainNode;
+  pluckBus: GainNode;
+  stabBus: GainNode;
+  heartBus: GainNode;
+  hatBus: GainNode;
+  noiseBuffer: AudioBuffer;
+  ambienceGain: GainNode;
+  delay: DelayNode;
+  delayWet: GainNode;
+  delayFeedback: GainNode;
 };
 
 const STORAGE_KEY = 'vaultline:audio-mode';
+
+// A minor heist loop: Am - F - Dm - E. Four bars of 16th notes.
+const CHORDS: Chord[] = [
+  {
+    bass: 110,
+    fifth: 164.81,
+    pad: [220, 261.63, 329.63],
+    arp: [440, 523.25, 659.25, 523.25],
+  },
+  {
+    bass: 87.31,
+    fifth: 130.81,
+    pad: [174.61, 220, 261.63],
+    arp: [349.23, 440, 523.25, 440],
+  },
+  {
+    bass: 73.42,
+    fifth: 110,
+    pad: [146.83, 174.61, 220],
+    arp: [293.66, 349.23, 440, 349.23],
+  },
+  {
+    bass: 82.41,
+    fifth: 123.47,
+    pad: [164.81, 207.65, 246.94],
+    arp: [329.63, 415.3, 493.88, 415.3],
+  },
+];
+
+const PLUCK_STEPS = [0, 2, 3, 6, 8, 10, 11, 14];
+const PLUCK_INDEX = [0, 1, 2, 3, 2, 3, 1, 2];
+const BASS_STEPS = [0, 3, 6, 10, 12, 14];
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -151,8 +192,7 @@ class SoundEngine {
         if (!Ctor) return null;
         this.ctx = new Ctor();
         this.master = this.ctx.createGain();
-        this.master.gain.value =
-          this.modeValue === 'muted' ? 0.0001 : 0.85;
+        this.master.gain.value = this.modeValue === 'muted' ? 0.0001 : 0.85;
         this.master.connect(this.ctx.destination);
 
         this.sfxBus = this.ctx.createGain();
@@ -211,96 +251,179 @@ class SoundEngine {
     }
   }
 
+  private musicNote(
+    destination: AudioNode,
+    freq: number,
+    start: number,
+    duration: number,
+    type: OscillatorType,
+    gainValue: number,
+    attack = 0.012,
+    release = 0.12,
+    detune = 0,
+    pan = 0,
+    slideTo?: number
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      if (slideTo !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(
+          Math.max(20, slideTo),
+          start + duration
+        );
+      }
+      if (detune !== 0) osc.detune.setValueAtTime(detune, start);
+
+      const gain = ctx.createGain();
+      const peak = Math.max(0.0002, gainValue);
+      const attackEnd = start + Math.max(0.005, attack);
+      const releaseStart = Math.max(
+        attackEnd + 0.01,
+        start + duration - release
+      );
+      const end = Math.max(releaseStart + 0.03, start + duration);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, attackEnd);
+      gain.gain.setValueAtTime(peak, releaseStart);
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+
+      osc.connect(gain);
+      if (pan !== 0) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, pan));
+        gain.connect(panner);
+        panner.connect(destination);
+      } else {
+        gain.connect(destination);
+      }
+      osc.start(start);
+      osc.stop(end + 0.03);
+    } catch {
+      // ignore WebAudio failures in restricted environments
+    }
+  }
+
+  private noiseTick(start: number, gainValue: number, duration = 0.045): void {
+    const ctx = this.ctx;
+    const music = this.music;
+    if (!ctx || !music) return;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = music.noiseBuffer;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.0002, gainValue), start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      src.connect(gain);
+      gain.connect(music.hatBus);
+      src.start(start);
+      src.stop(start + duration + 0.02);
+    } catch {
+      // ignore WebAudio failures in restricted environments
+    }
+  }
+
   private buildMusic(ctx: AudioContext): void {
     if (!this.musicBus || this.music) return;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 420;
-    filter.Q.value = 0.8;
-    filter.connect(this.musicBus);
+    const padFilter = ctx.createBiquadFilter();
+    padFilter.type = 'lowpass';
+    padFilter.frequency.value = 700;
+    padFilter.Q.value = 0.6;
+    const padBus = ctx.createGain();
+    padBus.gain.value = 1;
+    padBus.connect(padFilter);
+    padFilter.connect(this.musicBus);
 
-    const droneGain = ctx.createGain();
-    droneGain.gain.value = 0.14;
-    droneGain.connect(filter);
+    const bassFilter = ctx.createBiquadFilter();
+    bassFilter.type = 'lowpass';
+    bassFilter.frequency.value = 320;
+    const bassBus = ctx.createGain();
+    bassBus.gain.value = 1;
+    bassBus.connect(bassFilter);
+    bassFilter.connect(this.musicBus);
 
-    const droneA = ctx.createOscillator();
-    droneA.type = 'sawtooth';
-    droneA.frequency.value = 73.42;
-    const droneB = ctx.createOscillator();
-    droneB.type = 'triangle';
-    droneB.frequency.value = 110;
-    droneB.detune.value = 7;
-    const sub = ctx.createOscillator();
-    sub.type = 'sine';
-    sub.frequency.value = 36.71;
+    const pluckFilter = ctx.createBiquadFilter();
+    pluckFilter.type = 'lowpass';
+    pluckFilter.frequency.value = 2600;
+    const pluckBus = ctx.createGain();
+    pluckBus.gain.value = 1;
+    pluckBus.connect(pluckFilter);
+    pluckFilter.connect(this.musicBus);
 
-    const subGain = ctx.createGain();
-    subGain.gain.value = 0.35;
-    sub.connect(subGain);
-    subGain.connect(droneGain);
-    droneA.connect(droneGain);
-    droneB.connect(droneGain);
-    droneA.start();
-    droneB.start();
-    sub.start();
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = 0.27;
+    const delayWet = ctx.createGain();
+    delayWet.gain.value = 0.2;
+    const delayFeedback = ctx.createGain();
+    delayFeedback.gain.value = 0.32;
+    const delayFilter = ctx.createBiquadFilter();
+    delayFilter.type = 'lowpass';
+    delayFilter.frequency.value = 1800;
+    pluckFilter.connect(delay);
+    delay.connect(delayFilter);
+    delayFilter.connect(delayFeedback);
+    delayFeedback.connect(delay);
+    delay.connect(delayWet);
+    delayWet.connect(this.musicBus);
 
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.07;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 120;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-    lfo.start();
+    const stabFilter = ctx.createBiquadFilter();
+    stabFilter.type = 'lowpass';
+    stabFilter.frequency.value = 1100;
+    const stabBus = ctx.createGain();
+    stabBus.gain.value = 1;
+    stabBus.connect(stabFilter);
+    stabFilter.connect(this.musicBus);
 
-    const pulseGain = ctx.createGain();
-    pulseGain.gain.value = 0.12;
-    pulseGain.connect(filter);
+    const heartBus = ctx.createGain();
+    heartBus.gain.value = 1;
+    heartBus.connect(this.musicBus);
 
-    const arpFilter = ctx.createBiquadFilter();
-    arpFilter.type = 'highpass';
-    arpFilter.frequency.value = 240;
-    const arpGain = ctx.createGain();
-    arpGain.gain.value = 0.0001;
-    arpGain.connect(arpFilter);
-    arpFilter.connect(this.musicBus);
+    const hatFilter = ctx.createBiquadFilter();
+    hatFilter.type = 'highpass';
+    hatFilter.frequency.value = 6500;
+    const hatBus = ctx.createGain();
+    hatBus.gain.value = 1;
+    hatBus.connect(hatFilter);
+    hatFilter.connect(this.musicBus);
 
-    const heartGain = ctx.createGain();
-    heartGain.gain.value = 0.0001;
-    heartGain.connect(this.musicBus);
-
-    const bufferSize = Math.floor(ctx.sampleRate * 2);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
+    const bufferSize = Math.floor(ctx.sampleRate * 1.5);
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
       data[i] = Math.random() * 2 - 1;
     }
+
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = noiseBuffer;
     noise.loop = true;
     const noiseFilter = ctx.createBiquadFilter();
     noiseFilter.type = 'bandpass';
-    noiseFilter.frequency.value = 900;
-    noiseFilter.Q.value = 0.55;
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.value = 0.012;
+    noiseFilter.frequency.value = 480;
+    noiseFilter.Q.value = 0.4;
+    const ambienceGain = ctx.createGain();
+    ambienceGain.gain.value = 0.006;
     noise.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.musicBus);
+    noiseFilter.connect(ambienceGain);
+    ambienceGain.connect(this.musicBus);
     noise.start();
 
     this.music = {
-      filter,
-      droneGain,
-      pulseGain,
-      arpGain,
-      heartGain,
-      noiseGain,
-      lfo,
-      lfoGain,
-      oscillators: [droneA, droneB, sub],
-      noise,
+      padFilter,
+      padBus,
+      bassBus,
+      pluckBus,
+      stabBus,
+      heartBus,
+      hatBus,
+      noiseBuffer,
+      ambienceGain,
+      delay,
+      delayWet,
+      delayFeedback,
     };
   }
 
@@ -317,7 +440,7 @@ class SoundEngine {
       Math.max(0.0001, this.musicBus.gain.value),
       now
     );
-    this.musicBus.gain.exponentialRampToValueAtTime(0.7, now + 1.4);
+    this.musicBus.gain.exponentialRampToValueAtTime(0.62, now + 1.4);
 
     if (this.schedulerId === null) {
       this.nextNoteTime = now + 0.08;
@@ -349,28 +472,17 @@ class SoundEngine {
     const now = ctx.currentTime;
     if (this.nextNoteTime < now - 0.5) this.nextNoteTime = now + 0.05;
 
-    this.smoothedTension += (this.tension - this.smoothedTension) * 0.08;
+    this.smoothedTension += (this.tension - this.smoothedTension) * 0.06;
     const t = this.smoothedTension;
 
-    music.filter.frequency.setTargetAtTime(280 + t * 1550, now, 0.25);
-    music.pulseGain.gain.setTargetAtTime(0.05 + t * 0.17, now, 0.3);
-    music.arpGain.gain.setTargetAtTime(
-      t > 0.3 ? 0.018 + (t - 0.3) * 0.1 : 0.0001,
-      now,
-      0.4
-    );
-    music.heartGain.gain.setTargetAtTime(
-      t > 0.5 ? (t - 0.5) * 0.26 : 0.0001,
-      now,
-      0.2
-    );
-    music.noiseGain.gain.setTargetAtTime(0.006 + t * 0.018, now, 0.5);
+    music.padFilter.frequency.setTargetAtTime(520 + t * 1500, now, 0.3);
+    music.ambienceGain.gain.setTargetAtTime(0.004 + t * 0.006, now, 0.5);
 
-    const beat = 60 / (74 + t * 20);
-    while (this.nextNoteTime < now + 0.4) {
+    while (this.nextNoteTime < now + 0.35) {
       this.scheduleStep(this.step, this.nextNoteTime, t);
-      this.nextNoteTime += beat / 2;
-      this.step = (this.step + 1) % 16;
+      const bpm = 78 + t * 26;
+      this.nextNoteTime += 60 / bpm / 4;
+      this.step = (this.step + 1) % 64;
     }
   }
 
@@ -378,51 +490,137 @@ class SoundEngine {
     const music = this.music;
     if (!music) return;
 
-    const bassNotes = [73.42, 73.42, 87.31, 65.41];
-    if (step % 4 === 0) {
-      const freq = bassNotes[(step / 4) % bassNotes.length]!;
-      this.scheduleTone(
-        music.pulseGain,
-        freq,
+    const chord = CHORDS[Math.floor(step / 16) % CHORDS.length]!;
+    const local = step % 16;
+    const bpm = 78 + tension * 26;
+    const barDuration = (60 / bpm) * 4;
+
+    // Slow, breathing pad chord on each bar.
+    if (local === 0) {
+      for (const note of chord.pad) {
+        this.musicNote(
+          music.padBus,
+          note,
+          time,
+          barDuration * 0.96,
+          'sawtooth',
+          0.016,
+          0.4,
+          1,
+          -7
+        );
+        this.musicNote(
+          music.padBus,
+          note,
+          time,
+          barDuration * 0.96,
+          'sawtooth',
+          0.012,
+          0.55,
+          1,
+          7
+        );
+      }
+      this.musicNote(
+        music.bassBus,
+        chord.bass / 2,
         time,
-        0.26,
-        'triangle',
-        0.16 + tension * 0.08
+        barDuration * 0.8,
+        'sine',
+        0.1,
+        0.04,
+        0.5
       );
     }
 
-    if (tension > 0.48 && (step === 0 || step === 8)) {
-      this.scheduleTone(
-        music.heartGain,
-        62,
+    // Walking sub bass gives the loop its pulse.
+    if (BASS_STEPS.includes(local)) {
+      const freq =
+        local === 10 ? chord.fifth : local === 6 ? chord.bass * 2 : chord.bass;
+      const gain = local === 0 ? 0.15 : local === 14 ? 0.06 : 0.095;
+      this.musicNote(
+        music.bassBus,
+        freq,
         time,
+        local === 0 ? 0.42 : 0.2,
+        'triangle',
+        gain,
+        0.008,
+        0.12
+      );
+    }
+
+    // Sparse plucked motif with stereo delay. It carries the melody from
+    // the first bar so the score never settles into a flat drone.
+    const pluckPos = PLUCK_STEPS.indexOf(local);
+    if (pluckPos >= 0) {
+      const base = chord.arp[PLUCK_INDEX[pluckPos]!]!;
+      const freq =
+        tension > 0.7 && (local === 11 || local === 14) ? base * 2 : base;
+      this.musicNote(
+        music.pluckBus,
+        freq,
+        time,
+        0.24,
+        'triangle',
+        0.032 + tension * 0.04,
+        0.006,
+        0.16,
+        0,
+        pluckPos % 2 === 0 ? -0.22 : 0.22
+      );
+    }
+
+    // Short chord stabs on the off-grid accents.
+    if (local === 0 || local === 10) {
+      for (const note of chord.pad) {
+        this.musicNote(
+          music.stabBus,
+          note * 2,
+          time,
+          0.16,
+          'sawtooth',
+          0.008 + tension * 0.006,
+          0.006,
+          0.1
+        );
+      }
+    }
+
+    // Heartbeat only when the floor is genuinely dangerous.
+    if (tension > 0.5 && (local === 0 || local === 8)) {
+      const strength = (tension - 0.5) * 2;
+      this.musicNote(
+        music.heartBus,
+        58,
+        time,
+        0.16,
+        'sine',
+        0.24 * strength,
+        0.004,
+        0.1,
+        0,
+        0,
+        38
+      );
+      this.musicNote(
+        music.heartBus,
+        52,
+        time + 0.17,
         0.12,
         'sine',
-        0.34,
-        42
-      );
-      this.scheduleTone(
-        music.heartGain,
-        58,
-        time + 0.16,
-        0.1,
-        'sine',
-        0.24,
-        40
+        0.16 * strength,
+        0.004,
+        0.08,
+        0,
+        0,
+        36
       );
     }
 
-    if (tension > 0.34 && step % 2 === 1) {
-      const arpNotes = [293.66, 349.23, 440, 523.25];
-      const freq = arpNotes[(step >> 1) % arpNotes.length]!;
-      this.scheduleTone(
-        music.arpGain,
-        freq,
-        time,
-        0.18,
-        'triangle',
-        0.05 + tension * 0.04
-      );
+    // Quiet hi-hat ticks keep time without turning into noise.
+    if (local === 2 || local === 6 || local === 10 || local === 14) {
+      this.noiseTick(time, 0.012 + tension * 0.018);
     }
   }
 

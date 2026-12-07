@@ -51,6 +51,7 @@ import type {
 import { sound, type AudioMode } from './audio';
 import { EndDossier } from './components/EndDossier';
 import { ProgressionPanel } from './components/Progression';
+import { RunIntel } from './components/RunIntel';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
 import { computeBoardTension } from './tension';
@@ -709,10 +710,17 @@ export const App = () => {
               #{String(heist.caseNumber).padStart(3, '0')}
             </span>
           </div>
-          <div className="text-xs font-mono text-[#2AA198] truncate">
-            {screen === 'raid' && activeRaid
-              ? `RAID · ${activeRaid.titlePreset}`
-              : `${heist.codename} · ${heist.modifier.label}`}
+          <div className="text-[10px] font-mono leading-tight text-[#2AA198]">
+            <div className="truncate">
+              {screen === 'raid' && activeRaid
+                ? `RAID · ${activeRaid.titlePreset}`
+                : heist.codename}
+            </div>
+            {!(screen === 'raid' && activeRaid) && (
+              <div className="truncate text-[#F5EBD6]/50">
+                {heist.modifier.label}
+              </div>
+            )}
           </div>
         </div>
 
@@ -900,6 +908,17 @@ export const App = () => {
                   )}
                 </div>
               </div>
+            )}
+
+            {playState.status === 'playing' && (
+              <RunIntel
+                tension={tension}
+                profile={profile}
+                onOpenAgent={() => {
+                  sound.playUi();
+                  setShowProgress(true);
+                }}
+              />
             )}
           </div>
         )}

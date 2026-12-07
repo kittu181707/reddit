@@ -14,9 +14,15 @@
 .blueprint-paper {
   background-color: #0d2034;
   background-image:
+    radial-gradient(
+      ellipse at 50% 32%,
+      rgba(31, 68, 98, 0.5) 0%,
+      rgba(12, 30, 50, 0.72) 52%,
+      rgba(6, 16, 28, 0.95) 100%
+    ),
     linear-gradient(to right, rgba(245, 235, 214, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(245, 235, 214, 0.05) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-size: 100% 100%, 24px 24px, 24px 24px;
 }
 
 @keyframes shake {
@@ -212,6 +218,100 @@
   animation: badge-glow 1.8s ease-in-out infinite;
 }
 
+.vault-frame {
+  background:
+    linear-gradient(155deg, #33475c 0%, #142436 24%, #0a1726 62%, #23364a 100%);
+  border: 1px solid rgba(212, 168, 67, 0.52);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.55),
+    0 2px 0 rgba(245, 235, 214, 0.08) inset,
+    0 -2px 6px rgba(0, 0, 0, 0.5) inset,
+    0 0 26px rgba(42, 161, 152, 0.08);
+}
+
+.vault-scan {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(103, 232, 249, 0.05) 42%,
+    rgba(103, 232, 249, 0.11) 50%,
+    rgba(103, 232, 249, 0.05) 58%,
+    transparent 100%
+  );
+  background-size: 100% 34%;
+  background-repeat: no-repeat;
+  background-position: 0 -40%;
+  animation: vault-scan 7s linear infinite;
+  mix-blend-mode: screen;
+}
+
+@keyframes vault-scan {
+  0% {
+    background-position: 0 -40%;
+  }
+  100% {
+    background-position: 0 140%;
+  }
+}
+
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.14;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.34;
+    transform: scale(1.06);
+  }
+}
+
+.animate-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: halo-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes orbit-dash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.animate-orbit-dash {
+  animation: orbit-dash 2.8s linear infinite;
+}
+
+@keyframes gem-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.6px);
+  }
+}
+
+.animate-gem-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gem-float 2.6s ease-in-out infinite;
+}
+
+@keyframes vision-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-vision-breathe {
+  animation: vision-breathe 2.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-shake,
   .animate-pulse,
@@ -224,7 +324,12 @@
   .animate-splash-thief,
   .animate-glint,
   .animate-reward-pop,
-  .animate-badge-glow {
+  .animate-badge-glow,
+  .vault-scan,
+  .animate-halo,
+  .animate-orbit-dash,
+  .animate-gem-float,
+  .animate-vision-breathe {
     animation: none !important;
   }
 }
