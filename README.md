@@ -4,6 +4,8 @@
 
 **Private preview:** [App Directory](https://developers.reddit.com/apps/vaultline-heist) · [Test subreddit](https://www.reddit.com/r/vaultline_heist_dev/) · `npx devvit playtest` to open the live session.
 
+**Static demo:** [kittu181707.github.io/reddit](https://kittu181707.github.io/reddit/) (client-only, saved in your browser).
+
 ---
 
 ## Daily Community Loop
@@ -94,7 +96,7 @@ GitHub Pages can only host static files, so it cannot run the Devvit server, Red
 - It uses the same 8×8 validation and movement engine as the real server.
 - Seeded rival vaults and archived days make Discover, Challenge and Archive usable immediately.
 - Published vaults, drafts, attempts and statistics persist in `localStorage` for that browser.
-- The demo is enabled only by `VITE_STATIC_DEMO=true` (set in the Pages workflow) or `?demo=1` on a local build. It is never enabled inside Reddit.
+- The demo is enabled only by `VITE_STATIC_DEMO=true` (set in the Pages workflow) or `?demo=1` on a local build. The Devvit build does not enable it, and it never calls the production API.
 
 The real submission still runs through `npx devvit playtest r/vaultline_heist_dev`.
 
