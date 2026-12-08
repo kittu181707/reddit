@@ -1,1151 +1,966 @@
 import './index.css';
-
-import { showToast } from '@devvit/web/client';
-import {
-  StrictMode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { navigateTo, showToast } from '@devvit/web/client';
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type {
-  CompleteRunResponse,
-  CreateVaultResponse,
-  HintSeenResponse,
-  InitResponse,
-  PlantTrapResponse,
-  RaidResultResponse,
-  ShareRouteResponse,
-  SubscribeResponse,
-} from '../shared/api';
 import {
-  buildHouseRaidVaults,
-  generateDailyHeist,
-  getUtcDayKey,
-  nextUtcDayKey,
-} from '../shared/daily';
-import {
-  computeHeistScore,
-  createInitialPlayState,
-  getRankForClears,
-  stepFloor,
-  type PlayState,
-} from '../shared/engine';
-import {
-  applyProgressEvent,
-  buildPublicProfile,
-  defaultPlayerProfile,
-  playerProfileFromPublic,
-  type LeaderboardEntry,
-  type ProgressReward,
-  type ProgressUpdate,
-  type PublicProfile,
-} from '../shared/gamification';
-import type {
-  DailyHeist,
-  FloorConfig,
-  FloorOutcome,
-  Grade,
-  HintKind,
-  HintsSeen,
-  Point,
-  RaidVault,
-  RankTitle,
-  TrapPieceKind,
-} from '../shared/types';
+  asFloor,
+  competitionAt,
+  emptyProfile,
+  type ChallengeAttempt,
+  type CommunityInit,
+  type CommunityLeaders,
+  type Competition,
+  type FeedSort,
+  type ProfileResponse,
+  type PublicVault,
+} from '../shared/community';
+import { isAdjacentOrSame, isWall } from '../shared/engine';
+import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
-import { EndDossier } from './components/EndDossier';
-import { ProgressionPanel } from './components/Progression';
-import { RunIntel } from './components/RunIntel';
+import { communityApi } from './communityApi';
+import { VaultCard } from './components/CommunityCards';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
+import { VaultReveal } from './components/VaultReveal';
 import { computeBoardTension } from './tension';
 
-type ScreenMode = 'play' | 'dossier' | 'raid' | 'builder';
-
-function fallbackInit(): InitResponse {
-  const dayKey = getUtcDayKey();
-  const tomorrowDayKey = nextUtcDayKey(dayKey);
-  const heist = generateDailyHeist(dayKey);
-  return {
-    type: 'init',
-    postId: 'local',
-    username: 'Thief',
-    tomorrowDayKey,
-    heist,
-    stats: {
-      dayKey,
-      totalRuns: 0,
-      totalClears: 0,
-      floor1Clears: 0,
-      ventUsers: 0,
-      bonusCollectors: 0,
-      avgMoves: 0,
-      topHotspot: null,
-      topHotspotPct: 0,
-    },
-    raidQueue: buildHouseRaidVaults().slice(0, 3),
-    streak: 0,
-    cumulativeClears: 0,
-    rank: 'Rookie',
-    hintsSeen: { cone: false, laser: false, vent: false },
-    plantedTomorrow: false,
-    yourTrapReport: null,
-    deadliestYesterdayTrap: null,
-    profile: buildPublicProfile(defaultPlayerProfile(dayKey), 0),
-    leaderboard: [],
-  };
+type Tab = 'discover' | 'create' | 'profile' | 'archive';
+const tabs: Array<[Tab, string]> = [
+  ['discover', 'Discover'],
+  ['create', 'Create'],
+  ['profile', 'My vaults'],
+  ['archive', 'Archive'],
+];
+const sorts: Array<[FeedSort, string]> = [
+  ['newest', 'Newest'],
+  ['challenged', 'Most challenged'],
+  ['unbeaten', 'Unbeaten'],
+  ['attempted', 'Attempted'],
+  ['escaped', 'Escaped'],
+];
+const errorText = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : 'Connection interrupted. Resume your saved run.';
+function formatRemaining(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 export const App = () => {
-  const [initData, setInitData] = useState<InitResponse>(() => fallbackInit());
-  const [screen, setScreen] = useState<ScreenMode>('play');
-  const [floorIdx, setFloorIdx] = useState<0 | 1 | 2>(0);
-  const [playState, setPlayState] = useState<PlayState>(() =>
-    createInitialPlayState(initData.heist.floors[0])
+  const [init, setInit] = useState<CommunityInit | null>(null);
+  const [tab, setTab] = useState<Tab>('discover');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [audio, setAudio] = useState<AudioMode>(sound.mode);
+  const [sort, setSort] = useState<FeedSort>('newest');
+  const [feed, setFeed] = useState<PublicVault[]>([]);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [selected, setSelected] = useState<PublicVault | null>(null);
+  const [attempt, setAttempt] = useState<ChallengeAttempt | null>(null);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
+  const [cycles, setCycles] = useState<Competition[]>([]);
+  const [archiveDay, setArchiveDay] = useState('');
+  const [leaders, setLeaders] = useState<CommunityLeaders>([]);
+  const [leaderCategory, setLeaderCategory] = useState<'heists' | 'published'>(
+    'heists'
   );
-  const [outcomes, setOutcomes] = useState<FloorOutcome[]>([]);
-  const [heistCompleted, setHeistCompleted] = useState(false);
-  const [showGhost, setShowGhost] = useState(false);
-  const [audioMode, setAudioMode] = useState<AudioMode>(() => sound.mode);
-  const [shaking, setShaking] = useState(false);
-  const [caughtBannerVisible, setCaughtBannerVisible] = useState(false);
-  const [hintsSeen, setHintsSeen] = useState<HintsSeen>({
-    cone: false,
-    laser: false,
-    vent: false,
-  });
-  const [profile, setProfile] = useState<PublicProfile>(
-    () =>
-      initData.profile ??
-      buildPublicProfile(defaultPlayerProfile(initData.heist.dayKey), 0)
-  );
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(
-    () => initData.leaderboard ?? []
-  );
-  const [reward, setReward] = useState<ProgressReward | null>(null);
-  const [showProgress, setShowProgress] = useState(false);
-
-  // Dossier result summary
-  const [dossierSummary, setDossierSummary] = useState<{
-    grade: Grade;
-    score: number;
-    beatPct: number | null;
-    streak: number;
-    cumulativeClears: number;
-    rank: RankTitle;
-    escaped: boolean;
-  }>({
-    grade: 'B',
-    score: 500,
-    beatPct: null,
-    streak: 0,
-    cumulativeClears: 0,
-    rank: 'Rookie',
-    escaped: true,
-  });
-
-  // Raid Queue state
-  const [activeRaid, setActiveRaid] = useState<RaidVault | null>(null);
-  const [raidState, setRaidState] = useState<PlayState | null>(null);
-  const [raidShowGhost, setRaidShowGhost] = useState(false);
-  const [raidAttemptReported, setRaidAttemptReported] = useState(false);
-
+  const [offset, setOffset] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [needsSync, setNeedsSync] = useState(false);
+  const refreshedCycle = useRef('');
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const pending = useRef(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const serverNow = now + offset;
+  const bootstrap = useCallback(async () => {
+    try {
+      const data = await communityApi.init();
+      setInit(data);
+      setOffset(data.serverNow - Date.now());
+      setOffline(false);
+      setError('');
+    } catch (e) {
+      setError(errorText(e));
+      setOffline(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     let active = true;
-    fetch('/api/init')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: unknown) => {
-        if (!active || !json || typeof json !== 'object') return;
-        if ('type' in json && json.type === 'init') {
-          const parsed = json as InitResponse;
-          setInitData(parsed);
-          setHintsSeen(parsed.hintsSeen);
-          setPlayState(createInitialPlayState(parsed.heist.floors[0]));
-          if (parsed.profile) setProfile(parsed.profile);
-          if (parsed.leaderboard) setLeaderboard(parsed.leaderboard);
+    communityApi
+      .init()
+      .then((data) => {
+        if (active) {
+          setInit(data);
+          setOffset(data.serverNow - Date.now());
+          setOffline(false);
+          setLoading(false);
         }
       })
-      .catch(() => {
-        // fallback already active
+      .catch((e) => {
+        if (active) {
+          setError(errorText(e));
+          setOffline(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
     };
   }, []);
-
-  const heist: DailyHeist = initData.heist;
-  const activeFloor: FloorConfig =
-    screen === 'raid' && activeRaid ? activeRaid.floor : heist.floors[floorIdx];
-
-  const currentPlayState =
-    screen === 'raid' && raidState ? raidState : playState;
-
-  const tension = useMemo(
-    () => computeBoardTension(activeFloor, currentPlayState),
-    [activeFloor, currentPlayState]
-  );
-
-  const musicTension =
-    screen === 'play' || (screen === 'raid' && activeRaid)
-      ? tension.value
-      : 0.12;
-
-  useEffect(() => {
-    sound.setTension(musicTension);
-  }, [musicTension]);
-
-  const previousTensionLabel = useRef(tension.label);
+  const cycle = init?.competition ?? competitionAt(serverNow);
+  const day = tab === 'archive' ? archiveDay : cycle.id;
   useEffect(() => {
     if (
-      tension.label === 'CRITICAL' &&
-      previousTensionLabel.current !== 'CRITICAL'
-    ) {
-      sound.playAlarm();
-    }
-    previousTensionLabel.current = tension.label;
-  }, [tension.label]);
-
-  const applyProgressUpdate = useCallback(
-    (update: ProgressUpdate | undefined) => {
-      if (!update) return;
-      setProfile(update.profile);
-      const result = update.reward;
-      if (result.leveledUp) {
-        sound.playLevelUp();
-      } else if (result.newlyUnlockedAchievements.length > 0) {
-        sound.playAchievement();
-      } else if (result.newlyCompletedMissions.length > 0) {
-        sound.playBonus();
-      }
-      if (result.newlyUnlockedAchievements.length > 0) {
-        showToast(
-          `Badge unlocked: ${result.newlyUnlockedAchievements[0]!.label}`
-        );
-      } else if (result.newlyCompletedMissions.length > 0) {
-        showToast(
-          `Contract complete: ${result.newlyCompletedMissions[0]!.label}`
-        );
-      }
-    },
-    []
-  );
-
-  const triggerShake = () => {
-    setShaking(true);
-    setTimeout(() => setShaking(false), 300);
-  };
-
-  const revealCaughtBanner = useCallback(() => {
-    setCaughtBannerVisible(false);
-    setTimeout(() => setCaughtBannerVisible(true), 350);
-  }, []);
-
-  const markHintSeen = useCallback((hint: HintKind) => {
-    setHintsSeen((prev) => {
-      if (prev[hint]) return prev;
-      return { ...prev, [hint]: true };
-    });
-    void fetch('/api/hint-seen', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hint }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: unknown) => {
-        if (json && typeof json === 'object' && 'hintsSeen' in json) {
-          const parsed = json as HintSeenResponse;
-          if (parsed.ok) setHintsSeen(parsed.hintsSeen);
-        }
-      })
-      .catch(() => {
-        // best-effort Redis persistence
-      });
-  }, []);
-
-  const finishHeist = useCallback(
-    async (finalOutcomes: FloorOutcome[]) => {
-      const local = computeHeistScore(finalOutcomes, heist.modifier.id);
-      const clearedCount = finalOutcomes.filter((o) => o.cleared).length;
-      const localEscaped =
-        finalOutcomes.length > 0 &&
-        finalOutcomes[finalOutcomes.length - 1]!.cleared;
-      const nextClears =
-        clearedCount > 0
-          ? initData.cumulativeClears + 1
-          : initData.cumulativeClears;
-      const localStreak =
-        clearedCount > 0 ? Math.max(1, initData.streak) : initData.streak;
-      setDossierSummary({
-        grade: local.grade,
-        score: local.score,
-        beatPct: null,
-        streak: localStreak,
-        cumulativeClears: nextClears,
-        rank: getRankForClears(nextClears),
-        escaped: localEscaped,
-      });
-      setReward(null);
-      setHeistCompleted(true);
-      setScreen('dossier');
-
-      const bankLocally = () => {
-        const totalMoves = finalOutcomes.reduce(
-          (sum, outcome) => sum + outcome.moves,
-          0
-        );
-        const { profile: nextProfile, reward: localReward } =
-          applyProgressEvent(playerProfileFromPublic(profile, heist.dayKey), {
-            type: 'run',
-            dayKey: heist.dayKey,
-            outcomes: finalOutcomes,
-            grade: local.grade,
-            streak: localStreak,
-            score: local.score,
-            moves: totalMoves,
-          });
-        setProfile(buildPublicProfile(nextProfile, localStreak));
-        setReward({ ...localReward, offline: true });
-      };
-
-      try {
-        const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 8000);
-        try {
-          const res = await fetch('/api/complete-run', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              dayKey: heist.dayKey,
-              outcomes: finalOutcomes,
-            }),
-            signal: controller.signal,
-          });
-          if (res.ok) {
-            const data = (await res.json()) as CompleteRunResponse;
-            setInitData((prev) => ({
-              ...prev,
-              stats: data.stats,
-              streak: data.streak,
-              cumulativeClears: data.cumulativeClears,
-              rank: data.rank,
-            }));
-            setDossierSummary({
-              grade: data.grade,
-              score: data.score,
-              beatPct: data.beatPct,
-              streak: data.streak,
-              cumulativeClears: data.cumulativeClears,
-              rank: data.rank,
-              escaped: data.escaped ?? localEscaped,
-            });
-            if (data.profile) setProfile(data.profile);
-            if (data.leaderboard) setLeaderboard(data.leaderboard);
-            if (data.reward) {
-              setReward(data.reward);
-              if (data.reward.leveledUp) {
-                sound.playLevelUp();
-              } else if (data.reward.newlyUnlockedAchievements.length > 0) {
-                sound.playAchievement();
-              } else if (data.reward.newlyCompletedMissions.length > 0) {
-                sound.playBonus();
-              }
-            } else {
-              bankLocally();
-            }
-          } else {
-            bankLocally();
-          }
-        } finally {
-          window.clearTimeout(timeout);
-        }
-      } catch {
-        bankLocally();
-      }
-    },
-    [
-      heist.dayKey,
-      heist.modifier.id,
-      initData.streak,
-      initData.cumulativeClears,
-      profile,
-    ]
-  );
-
-  const reportRaidOutcome = useCallback(
-    (vaultId: string, cleared: boolean) => {
-      if (raidAttemptReported) return;
-      setRaidAttemptReported(true);
-      setInitData((prev) => ({
-        ...prev,
-        raidQueue: prev.raidQueue.map((v) =>
-          v.id === vaultId
-            ? {
-                ...v,
-                attempts: v.attempts + 1,
-                clears: v.clears + (cleared ? 1 : 0),
-              }
-            : v
-        ),
-      }));
-      void fetch('/api/raid-result', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ vaultId, cleared }),
-      })
-        .then(async (res) => {
-          if (!res.ok) return;
-          const data = (await res.json()) as RaidResultResponse;
-          applyProgressUpdate(data.progress);
-        })
-        .catch(() => {
-          // telemetry best-effort
-        });
-    },
-    [raidAttemptReported, applyProgressUpdate]
-  );
-
-  const handleCellTap = useCallback(
-    (target: Point) => {
-      if (screen === 'raid' && activeRaid && raidState) {
-        if (raidState.status !== 'playing') return;
-        const { nextState, event } = stepFloor(
-          activeRaid.floor,
-          raidState,
-          target,
-          'standard'
-        );
-        setRaidState(nextState);
-        if (event === 'caught') {
-          sound.playCaught();
-          triggerShake();
-          revealCaughtBanner();
-          reportRaidOutcome(activeRaid.id, false);
-        } else if (event === 'cleared') {
-          sound.playCleared();
-          reportRaidOutcome(activeRaid.id, true);
-        } else if (event === 'loot') {
-          sound.playLoot(nextState.heat);
-        } else if (event === 'bonus') {
-          sound.playBonus(nextState.heat);
-        } else if (event === 'vent') {
-          sound.playVent(nextState.heat);
-        } else if (event === 'wait') {
-          sound.playWait(nextState.heat);
-        } else {
-          sound.playStep(nextState.heat);
-        }
-        return;
-      }
-
-      if (screen !== 'play' || playState.status !== 'playing') return;
-      const { nextState, event } = stepFloor(
-        activeFloor,
-        playState,
-        target,
-        heist.modifier.id
-      );
-      setPlayState(nextState);
-      if (nextState.turn >= 1) {
-        if (activeFloor.guards.length > 0 && !hintsSeen.cone) {
-          markHintSeen('cone');
-        }
-        if (activeFloor.lasers.length > 0 && !hintsSeen.laser) {
-          markHintSeen('laser');
-        }
-        if (activeFloor.vents.length > 0 && !hintsSeen.vent) {
-          markHintSeen('vent');
-        }
-      }
-
-      const activeHeat =
-        outcomes.reduce((s, o) => s + o.heatAdded, 0) + nextState.heat;
-      if (event === 'caught') {
-        sound.playCaught();
-        triggerShake();
-        revealCaughtBanner();
-      } else if (event === 'cleared') {
-        sound.playCleared();
-      } else if (event === 'loot') {
-        sound.playLoot(activeHeat);
-      } else if (event === 'bonus') {
-        sound.playBonus(activeHeat);
-      } else if (event === 'vent') {
-        sound.playVent(activeHeat);
-      } else if (event === 'wait') {
-        sound.playWait(activeHeat);
-      } else {
-        sound.playStep(activeHeat);
-      }
-
-      if (nextState.status === 'playing') {
-        const nextTension = computeBoardTension(activeFloor, nextState);
-        if (nextTension.safeMoves <= 1 && nextTension.label !== 'CRITICAL') {
-          sound.playNearMiss();
-        }
-      }
-    },
-    [
-      screen,
-      activeRaid,
-      raidState,
-      playState,
-      activeFloor,
-      heist.modifier.id,
-      outcomes,
-      hintsSeen,
-      markHintSeen,
-      revealCaughtBanner,
-      reportRaidOutcome,
-    ]
-  );
-
-  const handleRestartFloor = useCallback(() => {
-    setCaughtBannerVisible(false);
-    if (screen === 'raid' && activeRaid) {
-      setRaidState(createInitialPlayState(activeRaid.floor));
-      setRaidAttemptReported(false);
+      !init ||
+      offline ||
+      selected ||
+      (tab !== 'discover' && tab !== 'archive') ||
+      !day
+    )
       return;
-    }
-    setPlayState(createInitialPlayState(activeFloor));
-  }, [screen, activeRaid, activeFloor]);
-
-  // Keyboard support on desktop
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (screen !== 'play' && !(screen === 'raid' && activeRaid)) return;
-      const st = currentPlayState;
-      if (e.key === 'r' || e.key === 'R') {
-        handleRestartFloor();
-        return;
-      }
-      if (st.status !== 'playing') return;
-      let dx = 0;
-      let dy = 0;
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dy = -1;
-      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dy = 1;
-      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dx = -1;
-      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dx = 1;
-      else if (e.key === ' ') {
-        e.preventDefault();
-        handleCellTap(st.pos);
-        return;
-      } else {
-        return;
-      }
-      e.preventDefault();
-      handleCellTap({ x: st.pos.x + dx, y: st.pos.y + dy });
+    let active = true;
+    communityApi
+      .feed(day, sort)
+      .then((data) => {
+        if (active) {
+          setFeed(data.vaults);
+          setNextOffset(data.nextOffset);
+          setOffset(data.serverNow - Date.now());
+        }
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [screen, activeRaid, currentPlayState, handleCellTap, handleRestartFloor]);
-
-  const buildCurrentOutcome = (): FloorOutcome => ({
-    floorIndex: activeFloor.floorIndex,
-    cleared: playState.status === 'cleared',
-    moves: playState.turn,
-    par: activeFloor.par,
-    gotBonus: playState.hasBonus,
-    heatAdded: playState.heat,
-    usedVent: playState.usedVent,
-    waitedTurns: playState.waitedTurns,
-    caughtAt: playState.status === 'caught' ? playState.pos : null,
-    route: playState.route,
-  });
-
-  const handleAdvanceFloor = () => {
-    const updated = [...outcomes, buildCurrentOutcome()];
-    setOutcomes(updated);
-    setCaughtBannerVisible(false);
-    if (floorIdx < 2) {
-      const nextIdx = (floorIdx + 1) as 1 | 2;
-      setFloorIdx(nextIdx);
-      setPlayState(createInitialPlayState(heist.floors[nextIdx]));
-    } else {
-      void finishHeist(updated);
-    }
-  };
-
-  const handleCashOut = () => {
-    const updated = [...outcomes, buildCurrentOutcome()];
-    setOutcomes(updated);
-    void finishHeist(updated);
-  };
-
-  const handleReplayAll = () => {
-    setOutcomes([]);
-    setHeistCompleted(false);
-    setCaughtBannerVisible(false);
-    setFloorIdx(0);
-    setPlayState(createInitialPlayState(heist.floors[0]));
-    setScreen('play');
-  };
-
-  const handleShareRoute = async (
-    glyph: string,
-    note: string
-  ): Promise<{ ok: boolean; message: string }> => {
-    try {
-      await navigator.clipboard.writeText(glyph);
-    } catch {
-      // clipboard optional
-    }
-    try {
-      const res = await fetch('/api/share-route', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ glyph, note }),
+  }, [init, offline, selected, tab, day, sort, refreshKey]);
+  useEffect(() => {
+    if (!init || offline || selected) return;
+    let active = true;
+    if (tab === 'profile')
+      communityApi
+        .profile()
+        .then((data) => {
+          if (active) setProfile(data);
+        })
+        .catch((e) => {
+          if (active) setError(errorText(e));
+        });
+    if (tab === 'archive')
+      communityApi
+        .archive()
+        .then((data) => {
+          if (active) {
+            setCycles(data.competitions);
+            setArchiveDay((prev) => prev || data.competitions[0]?.id || '');
+          }
+        })
+        .catch((e) => {
+          if (active) setError(errorText(e));
+        });
+    return () => {
+      active = false;
+    };
+  }, [tab, init, offline, selected, refreshKey]);
+  useEffect(() => {
+    if (tab !== 'profile' || offline) return;
+    let active = true;
+    communityApi
+      .leaders(leaderCategory)
+      .then((data) => {
+        if (active) setLeaders(data.leaders);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
       });
-      const data = (await res.json()) as ShareRouteResponse;
-      showToast(data.message);
-      return { ok: res.ok && data.ok, message: data.message };
-    } catch {
-      const msg = 'Could not reach server; glyph copied to clipboard.';
-      showToast(msg);
-      return { ok: false, message: msg };
+    return () => {
+      active = false;
+    };
+  }, [tab, leaderCategory, offline, refreshKey]);
+  const resuming = useCallback(async () => {
+    if (!selected) return;
+    try {
+      const data = await communityApi.detail(selected.id);
+      setSelected(data.vault);
+      setAttempt(data.vault.attempt);
+      setOffset(data.serverNow - Date.now());
+      setNeedsSync(false);
+      setError('');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [selected]);
+  useEffect(() => {
+    if (
+      init &&
+      serverNow >= init.competition.endsAt &&
+      refreshedCycle.current !== init.competition.id
+    ) {
+      refreshedCycle.current = init.competition.id;
+      void bootstrap().then(() => setRefreshKey((n) => n + 1));
+    }
+  }, [serverNow, init, bootstrap]);
+  const expired =
+    !!attempt &&
+    attempt.status === 'in_progress' &&
+    serverNow >= attempt.deadline;
+  useEffect(() => {
+    if (!expired || !selected) return;
+    let active = true;
+    communityApi
+      .detail(selected.id)
+      .then((data) => {
+        if (active) {
+          setSelected(data.vault);
+          setAttempt(data.vault.attempt);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [expired, selected]);
+  useEffect(() => {
+    if (selected && attempt)
+      sound.setTension(
+        computeBoardTension(asFloor(selected.layout), attempt.state).value
+      );
+    else sound.setTension(0.12);
+  }, [selected, attempt]);
+  const openVault = async (vault: PublicVault) => {
+    setBusy(true);
+    setError('');
+    setNeedsSync(false);
+    try {
+      const data = await communityApi.detail(vault.id);
+      setSelected(data.vault);
+      setAttempt(data.vault.attempt);
+      setOffset(data.serverNow - Date.now());
+      setConfirmEnd(false);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
     }
   };
-
-  const handleSubscribe = async (): Promise<SubscribeResponse> => {
-    try {
-      const res = await fetch('/api/subscribe', {
-        method: 'POST',
-      });
-      const data = (await res.json()) as SubscribeResponse;
-      showToast(data.message);
-      return data;
-    } catch {
-      const msg = 'Could not reach server to subscribe.';
-      showToast(msg);
-      return { ok: false, message: msg };
-    }
-  };
-
-  const handlePlantTrap = async (
-    fIdx: 2 | 3,
-    slot: Point,
-    piece: TrapPieceKind
-  ) => {
-    try {
-      const res = await fetch('/api/plant-trap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          floorIndex: fIdx,
-          slot,
-          piece,
-          targetDayKey: initData.tomorrowDayKey,
-        }),
-      });
-      const data = (await res.json()) as PlantTrapResponse;
-      if (data.ok) {
-        setInitData((prev) => ({ ...prev, plantedTomorrow: true }));
-        applyProgressUpdate(data.progress);
+  const perform = useCallback(
+    async (target: Point | 'abandon') => {
+      if (
+        !selected ||
+        !attempt ||
+        attempt.status !== 'in_progress' ||
+        pending.current ||
+        expired ||
+        needsSync
+      )
+        return;
+      if (
+        target !== 'abandon' &&
+        (!isAdjacentOrSame(attempt.state.pos, target) ||
+          isWall(asFloor(selected.layout), target))
+      )
+        return;
+      pending.current = true;
+      setBusy(true);
+      setError('');
+      try {
+        const commandId =
+          typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `cmd_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        const data = await communityApi.action(
+          selected.id,
+          attempt.revision,
+          target,
+          commandId
+        );
+        setAttempt(data.attempt);
+        setOffset(data.serverNow - Date.now());
+        setConfirmEnd(false);
+        if (data.attempt.status === 'escaped') sound.playCleared();
+        else if (data.attempt.status === 'caught') sound.playCaught();
+        else if (!attempt.state.hasLoot && data.attempt.state.hasLoot)
+          sound.playLoot();
+        else if (
+          target !== 'abandon' &&
+          target.x === attempt.state.pos.x &&
+          target.y === attempt.state.pos.y
+        )
+          sound.playWait();
+        else sound.playStep();
+        if (data.attempt.status !== 'in_progress') {
+          const detail = await communityApi.detail(selected.id);
+          setSelected(detail.vault);
+        }
+      } catch (e) {
+        setNeedsSync(true);
+        setError(`${errorText(e)} Use Reconnect to load your saved state.`);
+      } finally {
+        pending.current = false;
+        setBusy(false);
       }
-      return { ok: data.ok, message: data.message };
-    } catch {
-      return { ok: false, message: 'Could not reach server.' };
-    }
-  };
-
-  const handlePublishVault = async (
-    titlePreset: string,
-    floor: FloorConfig
-  ) => {
-    try {
-      const res = await fetch('/api/create-vault', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ titlePreset, floor }),
-      });
-      const data = (await res.json()) as CreateVaultResponse;
-      if (data.ok && data.vault) {
-        setInitData((prev) => ({
-          ...prev,
-          raidQueue: [data.vault!, ...prev.raidQueue].slice(0, 3),
-        }));
-        applyProgressUpdate(data.progress);
+    },
+    [selected, attempt, expired, needsSync]
+  );
+  useEffect(() => {
+    if (!selected || !attempt || attempt.status !== 'in_progress') return;
+    const handler = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLSelectElement
+      )
+        return;
+      const delta =
+        event.key === 'ArrowUp' || event.key === 'w'
+          ? { x: 0, y: -1 }
+          : event.key === 'ArrowDown' || event.key === 's'
+            ? { x: 0, y: 1 }
+            : event.key === 'ArrowLeft' || event.key === 'a'
+              ? { x: -1, y: 0 }
+              : event.key === 'ArrowRight' || event.key === 'd'
+                ? { x: 1, y: 0 }
+                : event.key === ' '
+                  ? { x: 0, y: 0 }
+                  : null;
+      if (delta) {
+        event.preventDefault();
+        void perform({
+          x: attempt.state.pos.x + delta.x,
+          y: attempt.state.pos.y + delta.y,
+        });
       }
-      return { ok: data.ok, message: data.message };
-    } catch {
-      return { ok: false, message: 'Failed to publish vault.' };
-    }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [selected, attempt, perform]);
+  const state = attempt?.state;
+  const inProgress = attempt?.status === 'in_progress';
+  const visibleSorts = init?.user ? sorts : sorts.slice(0, 3);
+  const navigation = (next: Tab) => {
+    if (pending.current) return;
+    setSelected(null);
+    setAttempt(null);
+    setTab(next);
+    setError('');
+    setFeed([]);
+    setNextOffset(null);
+    setLoading(next === 'discover' || next === 'archive');
+    setNeedsSync(false);
   };
-
-  const cumulativeHeat =
-    outcomes.reduce((s, o) => s + o.heatAdded, 0) + playState.heat;
-
-  const firstMovePulse =
-    screen === 'play' &&
-    floorIdx === 0 &&
-    playState.turn === 0 &&
-    !hintsSeen.cone
-      ? (activeFloor.houseGhost[1] ?? null)
-      : null;
-
-  let playHintText = activeFloor.hint;
-  if (playState.hasLoot) {
-    playHintText = 'Diamond secured — slip into the green EXIT.';
-  } else if (floorIdx === 0 && playState.turn === 0 && !hintsSeen.cone) {
-    playHintText =
-      'Tap the glowing tile to move your thief. Avoid police sightlines.';
-  } else if (activeFloor.lasers.length > 0 && !hintsSeen.laser) {
-    playHintText =
-      'Dashed lasers cycle every beat — watch NEXT before crossing.';
-  } else if (activeFloor.vents.length > 0 && !hintsSeen.vent) {
-    playHintText =
-      'Teal vents warp across walls (+1 Heat), or take the clean detour.';
-  }
-
+  const mainProfile = profile?.stats ?? init?.profile ?? emptyProfile();
   return (
-    <div className="blueprint-paper min-h-screen w-full text-[#F5EBD6] flex flex-col">
-      {/* Compact Header */}
-      <header className="w-full max-w-[560px] mx-auto px-3 pt-3 pb-1 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="px-title text-[13px] font-bold text-[#D4A843]">
+    <div className="blueprint-paper min-h-screen text-[#f5ebd6]">
+      <div className="community-shell">
+        <header className="flex items-center justify-between gap-2 py-3">
+          <button
+            type="button"
+            className="text-left"
+            onClick={() => navigation('discover')}
+          >
+            <span className="px-title block text-[17px] text-[#d4a843]">
               VAULTLINE
             </span>
-            <span className="font-mono text-[10px] text-[#F5EBD6]/60">
-              #{String(heist.caseNumber).padStart(3, '0')}
+            <span className="text-[11px] text-[#92abbd]">
+              Community heists · {cycle.id}
             </span>
-          </div>
-          <div className="mt-0.5 font-mono text-[9px] leading-relaxed text-[#2AA198]">
-            <div className="truncate">
-              {screen === 'raid' && activeRaid
-                ? `RAID · ${activeRaid.titlePreset}`
-                : heist.codename}
-            </div>
-            {!(screen === 'raid' && activeRaid) && (
-              <div className="truncate text-[#F5EBD6]/45">
-                {heist.modifier.label}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (screen === 'raid') {
-                setActiveRaid(null);
-                setRaidState(null);
-                setScreen(heistCompleted ? 'dossier' : 'play');
-              } else {
-                setActiveRaid(null);
-                setRaidState(null);
-                setScreen('raid');
-              }
-            }}
-            className={`px-btn min-h-[40px] px-2.5 py-1 text-[10px] ${
-              screen === 'raid'
-                ? 'px-btn--gold font-bold'
-                : 'px-btn--ghost text-[#D4A843]'
-            }`}
-            title={
-              screen === 'raid' ? 'Return to Daily Heist' : 'Open Raid Queue'
-            }
-          >
-            {screen === 'raid' ? 'DAILY' : 'RAID'}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              const next = sound.cycleMode();
-              setAudioMode(next);
-              if (next !== 'muted') sound.playUi();
-            }}
-            className="px-btn px-btn--ghost min-h-[40px] px-2.5 py-1 text-[10px]"
-            title="Cycle audio: full score, SFX only, muted"
-            aria-label={`Audio mode: ${audioMode}`}
-          >
-            {audioMode === 'full'
-              ? '♪ ON'
-              : audioMode === 'sfx'
-                ? '♪ SFX'
-                : 'MUTE'}
-          </button>
-          {(screen === 'play' || (screen === 'raid' && activeRaid)) && (
+          <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={handleRestartFloor}
-              className="px-btn px-btn--ghost min-h-[40px] min-w-[40px] px-2.5 py-1 text-sm"
-              title="Restart floor"
+              aria-label={`Audio mode: ${audio}`}
+              className="px-btn min-h-[38px] px-2 text-[8px]"
+              onClick={() => setAudio(sound.cycleMode())}
             >
-              ↺
+              {audio === 'muted' ? 'Mute' : audio === 'sfx' ? '♪ SFX' : '♪ On'}
             </button>
-          )}
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col justify-start">
-        {screen === 'play' && (
-          <div
-            key={`unroll-${floorIdx}-${activeFloor.motifId}`}
-            className={`animate-blueprint-unroll w-full max-w-[560px] mx-auto px-3 py-1 flex flex-col gap-2.5 ${
-              shaking ? 'animate-shake' : ''
-            }`}
-          >
-            {/* Floor HUD */}
-            <div className="px-panel flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 text-[10px] font-mono">
-              <span>
-                FLOOR{' '}
-                <strong className="text-[#D4A843]">{floorIdx + 1}/3</strong>
-              </span>
-              <span>
-                MOVES{' '}
-                <strong className="text-[#F5EBD6]">{playState.turn}</strong>
-                <span className="text-[#F5EBD6]/60">/{activeFloor.par}</span>
-              </span>
-              {(floorIdx > 0 || cumulativeHeat > 0) && (
-                <span>
-                  HEAT{' '}
-                  <strong className="text-[#E85D3F]">{cumulativeHeat}</strong>
-                </span>
-              )}
+          </div>
+        </header>
+        {!selected && (
+          <nav className="grid grid-cols-4 gap-1" aria-label="Main navigation">
+            {tabs.map(([id, label]) => (
               <button
                 type="button"
-                onClick={() => setShowGhost((g) => !g)}
-                className={`px-btn min-h-[30px] px-2 py-0.5 text-[9px] ${
-                  showGhost ? 'px-btn--gold' : 'px-btn--ghost text-[#F5EBD6]/70'
-                }`}
+                key={id}
+                className={`px-btn min-h-[40px] text-[8px] ${tab === id ? 'px-btn--gold' : ''}`}
+                aria-current={tab === id ? 'page' : undefined}
+                onClick={() => navigation(id)}
               >
-                GHOST
+                {label}
               </button>
-            </div>
-
-            {/* 1-Line Contextual Hint */}
-            <div className="min-h-[30px] px-1 text-center text-[12px] leading-snug text-[#F5EBD6]/85 flex items-center justify-center">
-              {playState.status === 'playing' && playHintText}
-            </div>
-
-            {/* 6x6 Blueprint Board */}
-            <VaultBoard
-              floor={activeFloor}
-              playerPos={playState.pos}
-              playerRoute={playState.route}
-              pulseTile={firstMovePulse}
-              turn={playState.turn}
-              hasLoot={playState.hasLoot}
-              hasBonus={playState.hasBonus}
-              status={playState.status}
-              caughtBy={playState.caughtBy}
-              showGhost={showGhost}
-              onCellTap={handleCellTap}
-            />
-
-            {/* Compact Legend */}
-            <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[9px] text-[#F5EBD6]/60">
-              <span>Tap tile = Step</span>
-              <span className="text-[#F5EBD6]/25">·</span>
-              <span>Tap self = Wait</span>
-              <span className="text-[#F5EBD6]/25">·</span>
-              <span className="text-[#2AA198]">Teal = Vent (+Heat)</span>
-            </div>
-
-            {/* Caught Overlay Banner (after brief 350ms alert beat) */}
-            {playState.status === 'caught' && caughtBannerVisible && (
-              <div className="px-panel px-panel--danger p-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="px-label text-[10px] font-bold text-[#E85D3F]">
-                    {playState.caughtBy === 'laser'
-                      ? 'Tripped Security Laser'
-                      : 'Caught by Police'}
-                  </div>
-                  <div className="mt-1 text-[12px] text-[#F5EBD6]/80">
-                    Retry this floor or file your dossier.
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCashOut}
-                    className="px-btn px-btn--ghost min-h-[44px] px-2.5 py-1.5 text-[9px]"
-                  >
-                    File Dossier
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRestartFloor}
-                    className="px-btn px-btn--danger min-h-[44px] px-3 py-1.5 text-[10px] font-bold"
-                  >
-                    Retry
-                  </button>
-                </div>
+            ))}
+          </nav>
+        )}
+        {error && (
+          <div className="px-panel mt-3 p-3 text-sm" role="alert">
+            <p>{error}</p>
+            <button
+              type="button"
+              className="px-btn mt-2 px-3 py-2 text-[9px]"
+              disabled={busy}
+              onClick={() => void (selected ? resuming() : bootstrap())}
+            >
+              {selected ? 'Reconnect' : 'Try connection'}
+            </button>
+          </div>
+        )}
+        <main className="flex flex-col gap-4 py-4">
+          {!selected && tab === 'discover' && (
+            <>
+              <div>
+                <p className="px-label text-[9px] text-[#2dd4bf]">
+                  Create → challenge → reveal
+                </p>
+                <h1 className="mt-1 text-[25px] leading-tight">
+                  Build your vault.
+                  <br />
+                  Challenge the community.
+                  <br />
+                  <span className="text-[#d4a843]">Steal the diamond.</span>
+                </h1>
+                <p className="mt-2 text-sm text-[#a8b8cc]">
+                  One vault to publish. One shot at each rival’s vault.
+                </p>
               </div>
-            )}
-
-            {/* Cleared Overlay Banner */}
-            {playState.status === 'cleared' && (
-              <div className="px-panel px-panel--green p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between border-y-2 border-[#203348] py-2 text-[12px]">
+                <span>{cycle.id} · UTC</span>
+                <span>
+                  Reveal in{' '}
+                  <strong className="text-[#e6c46e]">
+                    {formatRemaining(cycle.endsAt - serverNow)}
+                  </strong>
+                </span>
+              </div>
+            </>
+          )}
+          {!selected && (tab === 'discover' || tab === 'archive') && (
+            <>
+              {tab === 'archive' && (
+                <>
                   <div>
-                    <div className="px-label text-[10px] font-bold text-[#4ADE80]">
-                      Floor {floorIdx + 1} Cleared!
-                    </div>
-                    <div className="mt-1 font-mono text-[9px] text-[#F5EBD6]/80">
-                      {playState.turn} moves (Par {activeFloor.par})
-                      {playState.hasBonus ? ' · +Bonus Ruby' : ''}
-                    </div>
+                    <p className="px-label text-[9px] text-[#2dd4bf]">
+                      Daily reveal
+                    </p>
+                    <h1 className="text-2xl">The vault archive</h1>
+                    <p className="text-sm text-[#a8b8cc]">
+                      Replay creator solutions and compare your route.
+                    </p>
                   </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleAdvanceFloor}
-                    className="px-btn px-btn--gold flex-1 min-h-[44px] py-2 text-[10px] font-bold tracking-wider"
+                  <select
+                    aria-label="Archive date"
+                    className="px-inset min-h-[42px] p-2"
+                    value={archiveDay}
+                    onChange={(e) => setArchiveDay(e.target.value)}
                   >
-                    {floorIdx < 2
-                      ? `Push to Floor ${floorIdx + 2} →`
-                      : 'Open Final Dossier'}
-                  </button>
-                  {floorIdx < 2 && (
+                    {cycles.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.id} · {item.status}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg">
+                  {tab === 'archive' ? 'Revealed vaults' : 'Community vaults'}
+                </h2>
+                <select
+                  aria-label="Sort community vaults"
+                  value={sort}
+                  className="px-inset min-h-[38px] max-w-[52%] px-2 text-sm"
+                  onChange={(e) => {
+                    const value = sorts.find((s) => s[0] === e.target.value);
+                    if (value) setSort(value[0]);
+                  }}
+                >
+                  {visibleSorts.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {loading ? (
+                <p className="py-8 text-center text-sm text-[#b7c4d4]">
+                  Opening the vault ledger…
+                </p>
+              ) : feed.length ? (
+                <div>
+                  {feed.map((vault) => (
+                    <VaultCard
+                      key={vault.id}
+                      vault={vault}
+                      onOpen={(vault) => void openVault(vault)}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="py-7 text-center">
+                  <p className="text-lg">
+                    {offline
+                      ? 'Connect to Reddit to find community vaults.'
+                      : tab === 'archive'
+                        ? 'No vaults match this archive filter yet.'
+                        : sort === 'newest'
+                          ? 'The floor is yours.'
+                          : sort === 'attempted'
+                            ? 'No challenges on your record for this day.'
+                            : sort === 'escaped'
+                              ? 'No escapes recorded for this day.'
+                              : 'No vaults match this filter.'}
+                  </p>
+                  <p className="mt-1 text-sm text-[#a8b8cc]">
+                    {tab === 'discover'
+                      ? 'Create a vault and prove an escape to start today’s challenges.'
+                      : 'Published vaults reveal here after UTC midnight.'}
+                  </p>
+                  {tab === 'discover' && (
                     <button
                       type="button"
-                      onClick={handleCashOut}
-                      className="px-btn px-btn--ghost min-h-[44px] px-3 py-2 text-[10px]"
+                      className="px-btn px-btn--gold mt-4 px-5 py-3 text-[10px]"
+                      onClick={() => navigation('create')}
                     >
-                      Cash Out
+                      Create your vault
                     </button>
                   )}
                 </div>
+              )}
+              {nextOffset !== null && (
+                <button
+                  type="button"
+                  className="px-btn py-3 text-[9px]"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const data = await communityApi.feed(
+                        day,
+                        sort,
+                        nextOffset
+                      );
+                      setFeed((prev) => [...prev, ...data.vaults]);
+                      setNextOffset(data.nextOffset);
+                    } catch (e) {
+                      setError(errorText(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  More vaults
+                </button>
+              )}
+            </>
+          )}
+          {!selected &&
+            tab === 'create' &&
+            (init?.publishedToday ? (
+              <div className="py-6">
+                <p className="px-label text-[9px] text-[#86efac]">
+                  Vault published
+                </p>
+                <h1 className="mt-2 text-2xl">Your challenge is live.</h1>
+                <p className="mt-2 text-sm text-[#a8b8cc]">
+                  The layout is frozen. See who escaped in My vaults, or
+                  challenge another creator.
+                </p>
+                <button
+                  type="button"
+                  className="px-btn px-btn--gold mt-4 px-4 py-3 text-[9px]"
+                  onClick={() => navigation('profile')}
+                >
+                  Inspect my vault
+                </button>
               </div>
-            )}
-
-            {playState.status === 'playing' && (
-              <RunIntel
-                tension={tension}
-                profile={profile}
-                onOpenAgent={() => {
-                  sound.playUi();
-                  setShowProgress(true);
+            ) : (
+              <VaultBuilder
+                key={cycle.id}
+                draft={init?.draft ?? null}
+                competitionId={cycle.id}
+                canPublish={!!init?.user && !offline}
+                onSave={async (title, layout) => {
+                  const data = await communityApi.saveDraft(
+                    cycle.id,
+                    title,
+                    layout
+                  );
+                  setInit((prev) =>
+                    prev ? { ...prev, draft: data.draft } : prev
+                  );
+                  return data.message;
+                }}
+                onPublish={async (title, layout, solution) => {
+                  const data = await communityApi.publish(
+                    cycle.id,
+                    title,
+                    layout,
+                    solution
+                  );
+                  setInit((prev) =>
+                    prev ? { ...prev, publishedToday: data.vault.id } : prev
+                  );
+                  setSelected(data.vault);
+                  setAttempt(null);
+                  sound.playCleared();
                 }}
               />
-            )}
-          </div>
-        )}
-
-        {screen === 'dossier' && (
-          <EndDossier
-            heist={heist}
-            tomorrowDayKey={initData.tomorrowDayKey}
-            outcomes={outcomes}
-            grade={dossierSummary.grade}
-            score={dossierSummary.score}
-            beatPct={dossierSummary.beatPct}
-            streak={dossierSummary.streak}
-            rank={dossierSummary.rank}
-            cumulativeClears={dossierSummary.cumulativeClears}
-            escaped={dossierSummary.escaped}
-            stats={initData.stats}
-            plantedTomorrow={initData.plantedTomorrow}
-            yourTrapReport={initData.yourTrapReport}
-            profile={profile}
-            reward={reward}
-            leaderboard={leaderboard}
-            onOpenProgress={() => {
-              sound.playUi();
-              setShowProgress(true);
-            }}
-            onReplay={handleReplayAll}
-            onOpenRaidQueue={() => {
-              setActiveRaid(null);
-              setRaidState(null);
-              setRaidAttemptReported(false);
-              setScreen('raid');
-            }}
-            onOpenBuilder={() => setScreen('builder')}
-            onShareRoute={handleShareRoute}
-            onPlantTrap={handlePlantTrap}
-            onSubscribe={handleSubscribe}
-          />
-        )}
-
-        {screen === 'raid' && (
-          <div className="w-full max-w-[560px] mx-auto px-3 py-2 flex flex-col gap-2.5">
-            {!activeRaid ? (
-              <>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="px-label text-[9px] text-[#D4A843]">
-                      Curated Queue
-                    </p>
-                    <h2 className="px-title text-base font-bold">
-                      Raid 3 Vaults
-                    </h2>
+            ))}
+          {!selected && tab === 'profile' && (
+            <>
+              <div>
+                <p className="px-label text-[9px] text-[#2dd4bf]">
+                  Your community record
+                </p>
+                <h1 className="text-2xl">
+                  {init?.user ? `u/${init.user.username}` : 'Sign in to Reddit'}
+                </h1>
+              </div>
+              <div className="profile-counters">
+                {[
+                  [mainProfile.vaultsCreated, 'Created'],
+                  [mainProfile.published, 'Published'],
+                  [mainProfile.successfulHeists, 'Escaped'],
+                  [mainProfile.failedChallenges, 'Failed'],
+                  [mainProfile.uniqueVaultsChallenged, 'Challenged'],
+                ].map(([value, label]) => (
+                  <div key={label}>
+                    <strong>{value}</strong>
+                    <span>{label}</span>
                   </div>
+                ))}
+              </div>
+              <h2 className="text-lg">My published vaults</h2>
+              {profile?.vaults.length ? (
+                profile.vaults.map((v) => (
+                  <VaultCard
+                    key={v.id}
+                    vault={v}
+                    onOpen={(v) => void openVault(v)}
+                  />
+                ))
+              ) : (
+                <p className="text-sm text-[#a8b8cc]">
+                  Your published vaults and their real challenge statistics
+                  appear here.
+                </p>
+              )}
+              {profile?.nextOffset !== null &&
+                profile?.nextOffset !== undefined && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setScreen(heistCompleted ? 'dossier' : 'play')
-                    }
-                    className="px-btn px-btn--ghost min-h-[36px] px-2.5 py-1 text-[10px]"
+                    className="px-btn py-2 text-[9px]"
+                    onClick={async () => {
+                      try {
+                        const data = await communityApi.profile(
+                          profile.nextOffset ?? 0
+                        );
+                        setProfile({
+                          ...data,
+                          vaults: [...profile.vaults, ...data.vaults],
+                        });
+                      } catch (e) {
+                        setError(errorText(e));
+                      }
+                    }}
                   >
-                    Back
+                    Older vaults
                   </button>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  {initData.raidQueue.map((vault) => (
-                    <div
-                      key={vault.id}
-                      className="px-panel p-3 flex items-center justify-between gap-2"
+                )}
+              <div className="mt-3 flex items-center justify-between">
+                <h2 className="text-lg">Community activity</h2>
+                <select
+                  aria-label="Leaderboard category"
+                  value={leaderCategory}
+                  className="px-inset p-2 text-sm"
+                  onChange={(e) =>
+                    setLeaderCategory(
+                      e.target.value === 'published' ? 'published' : 'heists'
+                    )
+                  }
+                >
+                  <option value="heists">Successful heists</option>
+                  <option value="published">Vaults published</option>
+                </select>
+              </div>
+              {leaders.length ? (
+                <ol>
+                  {leaders.map((leader, i) => (
+                    <li
+                      key={leader.username}
+                      className="flex justify-between border-b border-[#24384e] py-2 text-sm"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-[14px] font-bold text-[#F5EBD6]">
-                            {vault.titlePreset}
-                          </span>
-                          <span
-                            className={`px-chip shrink-0 ${
-                              vault.isHouse
-                                ? 'text-[#D4A843]'
-                                : 'text-[#2AA198]'
-                            }`}
+                      <span>
+                        {i + 1}. u/{leader.username}
+                        {leader.isYou ? ' · you' : ''}
+                      </span>
+                      <strong>
+                        {leaderCategory === 'heists'
+                          ? leader.successfulHeists
+                          : leader.published}
+                      </strong>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-[#a8b8cc]">
+                  No verified activity yet.
+                </p>
+              )}
+            </>
+          )}
+          {selected && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  className="px-btn min-h-[36px] px-3 text-[9px]"
+                  onClick={() => {
+                    setSelected(null);
+                    setAttempt(null);
+                    setError('');
+                    setConfirmEnd(false);
+                    setNeedsSync(false);
+                    setRefreshKey((n) => n + 1);
+                  }}
+                >
+                  ← Vaults
+                </button>
+                <span className="text-xs text-[#a8b8cc]">
+                  {selected.competitionId} ·{' '}
+                  {selected.isOwn
+                    ? 'Your vault'
+                    : `u/${selected.creator.username}`}
+                </span>
+              </div>
+              <div>
+                <p className="px-label text-[8px] text-[#d4a843]">
+                  {selected.isOwn
+                    ? 'Creator briefing'
+                    : inProgress
+                      ? 'Official attempt · no retries'
+                      : attempt
+                        ? 'Heist debrief'
+                        : 'Challenge briefing'}
+                </p>
+                <h1 className="text-xl">{selected.title}</h1>
+              </div>
+              {selected.reveal ? (
+                <VaultReveal vault={{ ...selected, attempt }} />
+              ) : (
+                <>
+                  {attempt && (
+                    <div className="flex items-center justify-between gap-2 border-y-2 border-[#24384e] py-2 text-[12px]">
+                      <span>
+                        Moves <strong>{state?.turn}</strong>
+                      </span>
+                      <span>
+                        {state?.hasLoot
+                          ? '◆ Diamond secured'
+                          : '◇ Find diamond'}
+                      </span>
+                      <span className="text-[#e6c46e]">
+                        {inProgress
+                          ? formatRemaining(attempt.deadline - serverNow)
+                          : attempt.status.toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                  <VaultBoard
+                    floor={asFloor(selected.layout, selected.title)}
+                    playerPos={state?.pos ?? selected.layout.start}
+                    playerRoute={state?.route}
+                    turn={state?.turn ?? 0}
+                    hasLoot={state?.hasLoot ?? false}
+                    hasBonus={state?.hasBonus ?? false}
+                    status={state?.status ?? 'playing'}
+                    caughtBy={state?.caughtBy}
+                    showGhost={false}
+                    interactive={inProgress && !busy && !error}
+                    onCellTap={(point) => void perform(point)}
+                  />
+                  {inProgress && state && (
+                    <>
+                      <p className="text-center text-[12px] text-[#c4cfdd]">
+                        {busy
+                          ? 'Saving move…'
+                          : state.hasLoot
+                            ? 'Diamond secured. Reach the green exit.'
+                            : 'Tap adjacent tiles. Tap yourself to wait.'}
+                      </p>
+                      <div className="movement-pad">
+                        {(
+                          [
+                            ['←', -1, 0],
+                            ['↑', 0, -1],
+                            ['Wait', 0, 0],
+                            ['↓', 0, 1],
+                            ['→', 1, 0],
+                          ] satisfies Array<[string, number, number]>
+                        ).map(([label, dx, dy]) => (
+                          <button
+                            type="button"
+                            key={label}
+                            className="px-btn min-h-[42px] text-sm"
+                            disabled={busy || !!error || expired}
+                            onClick={() =>
+                              void perform({
+                                x: state.pos.x + dx,
+                                y: state.pos.y + dy,
+                              })
+                            }
                           >
-                            {vault.isHouse ? 'HOUSE VAULT' : 'COMMUNITY'}
-                          </span>
-                        </div>
-                        <div className="mt-1 font-mono text-[9px] text-[#F5EBD6]/60">
-                          by {vault.author} · Par {vault.floor.par} ·{' '}
-                          {Math.round(
-                            (vault.clears / Math.max(1, vault.attempts)) * 100
-                          )}
-                          % clear
-                        </div>
+                            {label}
+                          </button>
+                        ))}
                       </div>
+                      <div className="flex justify-between gap-2 text-xs text-[#8fa2b9]">
+                        <span>Refresh resumes this exact run.</span>
+                        <button
+                          type="button"
+                          className="underline"
+                          disabled={busy}
+                          onClick={() => {
+                            if (confirmEnd) void perform('abandon');
+                            else setConfirmEnd(true);
+                          }}
+                        >
+                          {confirmEnd ? 'Confirm end attempt' : 'End attempt'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  {!attempt && !selected.isOwn && (
+                    <>
+                      <p className="text-sm text-[#bdc9d8]">
+                        One official attempt. Start consumes it immediately. You
+                        can resume the same run for 30 minutes, until UTC
+                        midnight. An abandoned run counts as failed.
+                      </p>
                       <button
                         type="button"
-                        onClick={() => {
-                          setActiveRaid(vault);
-                          setRaidState(createInitialPlayState(vault.floor));
-                          setRaidShowGhost(false);
-                          setRaidAttemptReported(false);
+                        className="px-btn px-btn--gold min-h-[46px] text-[10px]"
+                        disabled={busy || !init?.user}
+                        onClick={async () => {
+                          setBusy(true);
+                          setError('');
+                          try {
+                            const data = await communityApi.start(selected.id);
+                            setSelected(data.vault);
+                            setAttempt(data.attempt);
+                            setOffset(data.serverNow - Date.now());
+                          } catch (e) {
+                            setError(errorText(e));
+                          } finally {
+                            setBusy(false);
+                          }
                         }}
-                        className="px-btn px-btn--gold shrink-0 px-3 py-1.5 text-[10px] font-bold"
                       >
-                        Raid
+                        {init?.user
+                          ? 'Begin official attempt'
+                          : 'Sign in to Reddit to challenge'}
                       </button>
-                    </div>
-                  ))}
+                    </>
+                  )}
+                  {selected.isOwn && (
+                    <p className="text-sm text-[#a8b8cc]">
+                      Your vault is immutable. The creator’s route reveals at
+                      00:00 UTC. You cannot make an official attempt on your own
+                      vault.
+                    </p>
+                  )}
+                </>
+              )}
+              {attempt && !inProgress && (
+                <section
+                  className={`px-panel p-4 ${attempt.status === 'escaped' ? 'px-panel--green' : ''}`}
+                >
+                  <p className="px-label text-[10px] text-[#d4a843]">
+                    {attempt.status === 'escaped'
+                      ? 'ESCAPED'
+                      : attempt.status === 'caught'
+                        ? 'CAUGHT'
+                        : 'ATTEMPT ENDED'}
+                  </p>
+                  <p className="mt-2 text-sm">
+                    {attempt.state.turn} moves ·{' '}
+                    {attempt.state.hasLoot
+                      ? 'Diamond collected'
+                      : 'Diamond not collected'}{' '}
+                    · {attempt.state.usedVent ? 'Used a vent' : 'No vents used'}
+                  </p>
+                  <p className="mt-2 text-sm text-[#a8b8cc]">
+                    This official attempt is consumed. Other creators’ vaults
+                    are still open to you.
+                  </p>
+                  <button
+                    type="button"
+                    className="px-btn px-btn--gold mt-3 min-h-[42px] w-full text-[9px]"
+                    onClick={() => navigation('discover')}
+                  >
+                    Explore another vault
+                  </button>
+                  <button
+                    type="button"
+                    className="px-btn mt-2 min-h-[40px] w-full text-[9px]"
+                    onClick={async () => {
+                      const text = `VAULTLINE · ${selected.title} by u/${selected.creator.username} · ${attempt.status.toUpperCase()} · ${attempt.state.turn} moves · ${selected.competitionId}`;
+                      try {
+                        await navigator.clipboard.writeText(text);
+                        showToast('Heist card copied.');
+                      } catch {
+                        showToast(text);
+                      }
+                    }}
+                  >
+                    Copy result card
+                  </button>
+                </section>
+              )}
+              {!inProgress && (
+                <div className="border-t-2 border-[#24384e] pt-3">
+                  <p className="text-sm text-[#b5c4d5]">
+                    {selected.stats.challengers} unique challengers ·{' '}
+                    {selected.stats.escaped} escapes · {selected.stats.failed}{' '}
+                    failed · {selected.stats.inProgress} in progress
+                  </p>
+                  {!selected.reveal && (
+                    <p className="mt-1 text-xs text-[#e6c46e]">
+                      Creator solution remains private until UTC midnight.
+                    </p>
+                  )}
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="px-panel flex items-center justify-between px-3 py-1.5 text-[10px] font-mono">
-                  <span>
-                    MOVES{' '}
-                    <strong className="text-[#F5EBD6]">
-                      {raidState?.turn ?? 0}
-                    </strong>
-                    <span className="text-[#F5EBD6]/55">
-                      /{activeRaid.floor.par}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setRaidShowGhost((g) => !g)}
-                      className={`px-btn min-h-[30px] px-2 py-0.5 text-[9px] ${
-                        raidShowGhost
-                          ? 'px-btn--gold'
-                          : 'px-btn--ghost text-[#F5EBD6]/65'
-                      }`}
-                    >
-                      GHOST
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveRaid(null);
-                        setRaidState(null);
-                        setRaidAttemptReported(false);
-                      }}
-                      className="px-btn px-btn--ghost min-h-[30px] px-2 py-0.5 text-[9px]"
-                    >
-                      Queue
-                    </button>
-                  </div>
-                </div>
-
-                <div className="min-h-[20px] px-1 text-center text-[12px] leading-snug text-[#F5EBD6]/80">
-                  {raidState?.hasLoot
-                    ? 'Diamond secured — slip into the green EXIT.'
-                    : activeRaid.floor.hint}
-                </div>
-
-                {raidState && (
-                  <VaultBoard
-                    floor={activeRaid.floor}
-                    playerPos={raidState.pos}
-                    playerRoute={raidState.route}
-                    turn={raidState.turn}
-                    hasLoot={raidState.hasLoot}
-                    hasBonus={raidState.hasBonus}
-                    status={raidState.status}
-                    caughtBy={raidState.caughtBy}
-                    showGhost={raidShowGhost}
-                    onCellTap={handleCellTap}
-                  />
-                )}
-
-                {raidState?.status === 'caught' && (
-                  <div className="px-panel px-panel--danger flex items-center justify-between gap-2 p-2.5">
-                    <span className="px-label text-[10px] font-bold text-[#E85D3F]">
-                      Caught in {activeRaid.titlePreset}!
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleRestartFloor}
-                      className="px-btn px-btn--danger px-3 py-1 text-[10px] font-bold"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-
-                {raidState?.status === 'cleared' && (
-                  <div className="px-panel px-panel--green flex items-center justify-between gap-2 p-2.5">
-                    <span className="px-label text-[10px] font-bold text-[#4ADE80]">
-                      Cracked in {raidState.turn} moves!
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveRaid(null);
-                        setRaidState(null);
-                        setRaidAttemptReported(false);
-                      }}
-                      className="px-btn px-btn--green px-3 py-1 text-[10px] font-bold"
-                    >
-                      Next Vault
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {screen === 'builder' && (
-          <VaultBuilder
-            onPublish={handlePublishVault}
-            onClose={() => setScreen(heistCompleted ? 'dossier' : 'play')}
-          />
-        )}
-      </main>
-      {showProgress && (
-        <ProgressionPanel
-          profile={profile}
-          leaderboard={leaderboard}
-          onClose={() => setShowProgress(false)}
-        />
-      )}
+              )}
+              {init?.discussionUrl && (
+                <button
+                  type="button"
+                  className="px-btn min-h-[40px] text-[9px]"
+                  onClick={() => {
+                    if (init.discussionUrl) navigateTo(init.discussionUrl);
+                  }}
+                >
+                  Discuss in Reddit comments ↗
+                </button>
+              )}
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 };

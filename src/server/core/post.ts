@@ -1,5 +1,5 @@
 import { context, reddit, redis } from '@devvit/web/server';
-import { generateDailyHeist, getUtcDayKey } from '../../shared/daily';
+import { getUtcDayKey } from '../../shared/daily';
 
 export type PostDeps = {
   subredditName?: string;
@@ -18,7 +18,10 @@ export type PostDeps = {
   submitComment: (opts: {
     id: `t3_${string}`;
     text: string;
-  }) => Promise<{ id: string; distinguish: (sticky?: boolean) => Promise<void> }>;
+  }) => Promise<{
+    id: string;
+    distinguish: (sticky?: boolean) => Promise<void>;
+  }>;
   redisSet: (key: string, value: string) => Promise<unknown>;
 };
 
@@ -41,9 +44,7 @@ export async function createPost(
   deps: PostDeps = defaultPostDeps
 ) {
   const dayKey = targetDayKey ?? getUtcDayKey();
-  const heist = generateDailyHeist(dayKey);
-  const caseStr = String(heist.caseNumber).padStart(3, '0');
-  const title = `Vaultline Case #${caseStr}: ${heist.codename} [${heist.modifier.label}]`;
+  const title = `Vaultline · ${dayKey} · Build your vault. Challenge the community.`;
 
   const post = await deps.submitCustomPost({
     title,
@@ -61,7 +62,7 @@ export async function createPost(
       await deps.setPostFlair({
         postId: post.id,
         subredditName: deps.subredditName,
-        text: `${heist.modifier.label} · Case #${caseStr}`,
+        text: `Community Heists · ${dayKey}`,
         textColor: 'light',
         backgroundColor: '#16324F',
       });
@@ -74,7 +75,7 @@ export async function createPost(
     try {
       const comment = await deps.submitComment({
         id: post.id,
-        text: `**Case #${caseStr} — ${heist.codename}**\n\nDaily Modifier: **${heist.modifier.label}** — ${heist.modifier.description}\n\n*Share your route glyph or debate which floor shortcut paid off below!*`,
+        text: `**VAULTLINE — ${dayKey} community vaults**\n\nBuild an 8×8 vault, prove your escape, then challenge other creators. One published vault and one official attempt per opponent's vault each day.\n\nSolutions reveal at **00:00 UTC**. Discuss your heists here; keep active-day routes spoiler-free.`,
       });
       await deps.redisSet(`vaultline:pinned:${post.id}`, comment.id);
       try {

@@ -23,7 +23,7 @@ import { evaluateDailyObjectives, getRankForClears } from '../shared/engine';
 import { buildFloorFromMotif, MOTIFS, PRESET_VAULT_TITLES } from '../shared/motifs';
 import type { FloorConfig, FloorOutcome, PlantedTrap, RaidVault } from '../shared/types';
 import { createPost } from './core/post';
-import { createApiRouter, type ApiDeps } from './routes/api';
+import { createApiRouter, type ApiDeps } from './routes/legacyApi';
 import { createTriggersRouter } from './routes/triggers';
 
 function createMemoryRedis(initial: Record<string, string> = {}) {

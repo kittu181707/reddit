@@ -47,7 +47,7 @@ export type FloorConfig = {
   motifId: string;
   title: string;
   hint: string;
-  size: 6;
+  size: 6 | 8;
   start: Point;
   exit: Point;
   loot: Point;

@@ -26,17 +26,18 @@ import {
 type VaultBoardProps = {
   floor: FloorConfig;
   playerPos: Point;
-  playerRoute?: Point[];
+  playerRoute?: Point[] | undefined;
   pulseTile?: Point | null;
   turn: number;
   hasLoot: boolean;
   hasBonus: boolean;
   status: 'playing' | 'caught' | 'cleared';
-  caughtBy?: 'guard' | 'laser' | null;
+  caughtBy?: 'guard' | 'laser' | null | undefined;
   showGhost: boolean;
-  highlightSlots?: Point[];
+  highlightSlots?: Point[] | undefined;
   selectedSlot?: Point | null;
   interactive?: boolean;
+  editorMode?: boolean;
   onCellTap: (p: Point) => void;
 };
 
@@ -54,13 +55,14 @@ export const VaultBoard = ({
   highlightSlots,
   selectedSlot,
   interactive = true,
+  editorMode = false,
   onCellTap,
 }: VaultBoardProps) => {
   // 64 = 16x16 pixel grid at 4 SVG units per game pixel
   const cell = 64;
-  const padX = 18;
-  const padTop = 34;
-  const padBottom = 18;
+  const padX = 12;
+  const padTop = 28;
+  const padBottom = 12;
   const boardPx = floor.size * cell;
   const totalW = boardPx + padX * 2;
   const totalH = boardPx + padTop + padBottom;
@@ -76,13 +78,6 @@ export const VaultBoard = ({
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
   const characterPixel = 1.8;
-
-  const visionSet = new Set<string>();
-  for (const g of floor.guards) {
-    for (const t of getGuardVisionTiles(floor, g, turn)) {
-      visionSet.add(`${t.x},${t.y}`);
-    }
-  }
 
   const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
 
@@ -174,7 +169,7 @@ export const VaultBoard = ({
     const cur = getGuardFrame(g, turn);
     glowSpots.push({
       key: `guard-${g.id}`,
-      color: 'red',
+      color: 'gold',
       x: cx(cur.x),
       y: cy(cur.y) + 10,
       r: 24,
@@ -220,7 +215,7 @@ export const VaultBoard = ({
   }
 
   return (
-    <div className="pixel-frame w-full max-w-[min(94vw,66vh,540px)] mx-auto select-none p-1">
+    <div className="vault-board-frame pixel-frame w-full mx-auto select-none">
       <div className="relative overflow-hidden bg-[#080d1a]">
         <svg
           viewBox={`0 0 ${totalW} ${totalH}`}
@@ -348,7 +343,7 @@ export const VaultBoard = ({
           {floor.guards.length > 0 && (
             <text
               x={totalW / 2}
-              y="16"
+              y="14"
               textAnchor="middle"
               fontSize="7.5"
               fontFamily="monospace"
@@ -557,7 +552,6 @@ export const VaultBoard = ({
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
               const wall = isWall(floor, p);
-              const inVision = visionSet.has(`${x},${y}`);
               const canReach =
                 interactive &&
                 status === 'playing' &&
@@ -720,29 +714,6 @@ export const VaultBoard = ({
                     />
                   )}
 
-                  {/* Police Vision Pixel Hazard Stripes */}
-                  {inVision && !wall && (
-                    <>
-                      <rect
-                        x={px + 2}
-                        y={py + 2}
-                        width={cell - 4}
-                        height={cell - 4}
-                        fill={`url(#${id('danger-px')})`}
-                      />
-                      <rect
-                        x={px + 2}
-                        y={py + 2}
-                        width={cell - 4}
-                        height={cell - 4}
-                        fill="none"
-                        stroke="#ef4444"
-                        strokeOpacity="0.6"
-                        strokeWidth="2"
-                      />
-                    </>
-                  )}
-
                   {/* Trap Slot Marker */}
                   {isSlot && (
                     <g>
@@ -768,75 +739,78 @@ export const VaultBoard = ({
                   )}
 
                   {/* Glowing Cyan Pixel Corner Brackets on Reachable Moves */}
-                  {canReach && !isWaitTile && !highlightSlots && (
-                    <g className="vault-reach">
-                      <rect
-                        x={px + 4}
-                        y={py + 4}
-                        width={cell - 8}
-                        height={cell - 8}
-                        fill="#67e8f9"
-                        fillOpacity="0.08"
-                      />
-                      {/* Pixel L-Corners */}
-                      <rect
-                        x={px + 4}
-                        y={py + 4}
-                        width={10}
-                        height={3}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + 4}
-                        y={py + 4}
-                        width={3}
-                        height={10}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + cell - 14}
-                        y={py + 4}
-                        width={10}
-                        height={3}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + cell - 7}
-                        y={py + 4}
-                        width={3}
-                        height={10}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + 4}
-                        y={py + cell - 7}
-                        width={10}
-                        height={3}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + 4}
-                        y={py + cell - 14}
-                        width={3}
-                        height={10}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + cell - 14}
-                        y={py + cell - 7}
-                        width={10}
-                        height={3}
-                        fill="#a5f3fc"
-                      />
-                      <rect
-                        x={px + cell - 7}
-                        y={py + cell - 14}
-                        width={3}
-                        height={10}
-                        fill="#a5f3fc"
-                      />
-                    </g>
-                  )}
+                  {canReach &&
+                    !isWaitTile &&
+                    !highlightSlots &&
+                    !editorMode && (
+                      <g className="vault-reach">
+                        <rect
+                          x={px + 4}
+                          y={py + 4}
+                          width={cell - 8}
+                          height={cell - 8}
+                          fill="#67e8f9"
+                          fillOpacity="0.08"
+                        />
+                        {/* Pixel L-Corners */}
+                        <rect
+                          x={px + 4}
+                          y={py + 4}
+                          width={10}
+                          height={3}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={py + 4}
+                          width={3}
+                          height={10}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + cell - 14}
+                          y={py + 4}
+                          width={10}
+                          height={3}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + cell - 7}
+                          y={py + 4}
+                          width={3}
+                          height={10}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={py + cell - 7}
+                          width={10}
+                          height={3}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + 4}
+                          y={py + cell - 14}
+                          width={3}
+                          height={10}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + cell - 14}
+                          y={py + cell - 7}
+                          width={10}
+                          height={3}
+                          fill="#a5f3fc"
+                        />
+                        <rect
+                          x={px + cell - 7}
+                          y={py + cell - 14}
+                          width={3}
+                          height={10}
+                          fill="#a5f3fc"
+                        />
+                      </g>
+                    )}
 
                   {/* First-Move Pulsing Pixel Guide */}
                   {pulseTile &&
@@ -920,7 +894,7 @@ export const VaultBoard = ({
                     )}
 
                   {/* Wait-1-Turn Footing Box */}
-                  {canReach && isWaitTile && !highlightSlots && (
+                  {canReach && isWaitTile && !highlightSlots && !editorMode && (
                     <rect
                       x={px + 6}
                       y={py + 6}
@@ -1368,7 +1342,7 @@ export const VaultBoard = ({
             </text>
           </g>
 
-          {/* Police Next-Turn Patrol Direction Arrows */}
+          {/* A light dashed path previews patrol movement without hazard boxes. */}
           {floor.guards.map((g) => {
             const cur = getGuardFrame(g, turn);
             const nxt = getGuardFrame(g, turn + 1);
@@ -1399,18 +1373,6 @@ export const VaultBoard = ({
                       strokeOpacity="0.65"
                       strokeWidth="2"
                       strokeDasharray="4 3"
-                    />
-                    <rect
-                      x={nx - 10}
-                      y={ny - 10}
-                      width={20}
-                      height={20}
-                      fill="#fbbf24"
-                      fillOpacity="0.1"
-                      stroke="#fbbf24"
-                      strokeOpacity="0.6"
-                      strokeWidth="2"
-                      strokeDasharray="4 2"
                     />
                   </>
                 )}
@@ -1710,16 +1672,6 @@ export const VaultBoard = ({
                       fill="#040711"
                       fillOpacity="0.55"
                     />
-                    <rect
-                      x={gx - 24}
-                      y={gy - 22}
-                      width={48}
-                      height={46}
-                      fill="none"
-                      stroke="#f87171"
-                      strokeOpacity="0.65"
-                      strokeWidth="2"
-                    />
 
                     <HeistCharacter
                       kind="cop"
@@ -1834,6 +1786,31 @@ export const VaultBoard = ({
             </g>
           ))}
 
+          {editorMode && (
+            <g
+              pointerEvents="none"
+              fill="#fde68a"
+              fontFamily="monospace"
+              fontSize="9"
+              textAnchor="middle"
+            >
+              <text x={cx(floor.start.x)} y={cy(floor.start.y) + 28}>
+                START
+              </text>
+              {floor.guards.flatMap((guard, i) =>
+                guard.frames.map((frame, j) => (
+                  <text
+                    key={`${i}-${j}`}
+                    x={cx(frame.x) - 18}
+                    y={cy(frame.y) - 18}
+                  >
+                    {i + 1}.{j + 1}
+                  </text>
+                ))
+              )}
+            </g>
+          )}
+
           {/* Layer 3: Full-cell Hit Targets */}
           {interactive &&
             Array.from({ length: floor.size }).map((_, y) =>
@@ -1853,7 +1830,17 @@ export const VaultBoard = ({
                     width={cell}
                     height={cell}
                     fill="transparent"
+                    role="button"
+                    aria-label={`Tile ${x + 1}, ${y + 1}${wall ? ', wall' : ''}`}
+                    data-cell={`${x},${y}`}
+                    tabIndex={editorMode || canReach ? 0 : -1}
                     onClick={() => onCellTap(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        onCellTap(p);
+                      }
+                    }}
                     className={
                       canReach || isSlot ? 'cursor-pointer' : 'cursor-default'
                     }
@@ -1879,7 +1866,9 @@ export const VaultBoard = ({
       {/* Pixel Frame Rail */}
       <div className="flex items-center justify-between gap-2 px-2 pt-1.5 pb-0.5 font-mono text-xs tracking-[0.12em] text-[#fbbf24]/85">
         <span className="shrink-0">
-          FL-{String(floor.floorIndex).padStart(2, '0')}
+          {floor.size === 8
+            ? 'VAULT'
+            : `FL-${String(floor.floorIndex).padStart(2, '0')}`}
         </span>
         <span className="min-w-0 truncate text-[#f5ebd6]/75">
           {floor.title.toUpperCase()}

@@ -1,5 +1,12 @@
-import { useMemo, useState } from 'react';
-import { validateCustomVault } from '../../shared/daily';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  asFloor,
+  emptyLayout,
+  parseLayout,
+  VAULT_LIMITS,
+  type VaultDraft,
+  type VaultLayout,
+} from '../../shared/community';
 import {
   createInitialPlayState,
   samePoint,
@@ -7,411 +14,690 @@ import {
   type PlayState,
 } from '../../shared/engine';
 import { PRESET_VAULT_TITLES } from '../../shared/motifs';
-import type { FloorConfig, GuardSpec, LaserSpec, Point } from '../../shared/types';
+import type { Direction, GuardFrame, Point } from '../../shared/types';
 import { sound } from '../audio';
 import { VaultBoard } from './VaultBoard';
 
-type Brush = 'wall' | 'laser_even' | 'laser_odd' | 'sentry' | 'erase';
-
-type VaultBuilderProps = {
+type Brush =
+  | 'select'
+  | 'start'
+  | 'loot'
+  | 'exit'
+  | 'wall'
+  | 'vent'
+  | 'laser'
+  | 'guard'
+  | 'ruby'
+  | 'erase';
+type Props = {
+  draft: VaultDraft | null;
+  competitionId: string;
+  canPublish: boolean;
+  onSave: (title: string, layout: VaultLayout) => Promise<string>;
   onPublish: (
-    titlePreset: string,
-    floor: FloorConfig
-  ) => Promise<{ ok: boolean; message: string }>;
-  onClose: () => void;
+    title: string,
+    layout: VaultLayout,
+    solution: Point[]
+  ) => Promise<void>;
 };
+const directions: Direction[] = ['N', 'E', 'S', 'W'];
+const toolbar: Array<[Brush, string]> = [
+  ['select', 'Select'],
+  ['wall', 'Wall'],
+  ['start', 'Start'],
+  ['loot', 'Diamond'],
+  ['exit', 'Exit'],
+  ['vent', 'Vent'],
+  ['laser', 'Laser'],
+  ['guard', 'Guard'],
+  ['ruby', 'Ruby'],
+  ['erase', 'Erase'],
+];
 
-export const VaultBuilder = ({ onPublish, onClose }: VaultBuilderProps) => {
-  const [titlePreset, setTitlePreset] = useState<string>(PRESET_VAULT_TITLES[0]);
-  const [brush, setBrush] = useState<Brush>('wall');
-  const [walls, setWalls] = useState<Point[]>([
-    { x: 2, y: 1 },
-    { x: 2, y: 2 },
-    { x: 3, y: 4 },
-  ]);
-  const [lasers, setLasers] = useState<LaserSpec[]>([
-    { x: 2, y: 3, period: 2, onSteps: [0] },
-  ]);
-  const [guards, setGuards] = useState<GuardSpec[]>([
-    {
-      id: 'c1',
-      range: 1,
-      frames: [
-        { x: 3, y: 2, dir: 'N' },
-        { x: 3, y: 2, dir: 'E' },
-        { x: 3, y: 2, dir: 'S' },
-        { x: 3, y: 2, dir: 'W' },
-      ],
-    },
-  ]);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [testMode, setTestMode] = useState(false);
-  const [testState, setTestState] = useState<PlayState | null>(null);
-  const [testShowGhost, setTestShowGhost] = useState(false);
-  const [creatorCleared, setCreatorCleared] = useState(false);
-
-  const floor: FloorConfig = useMemo(
-    () => ({
-      floorIndex: 2,
-      motifId: 'custom',
-      title: titlePreset,
-      hint: 'Community-authored vault.',
-      size: 6,
-      start: { x: 0, y: 5 },
-      exit: { x: 5, y: 0 },
-      loot: { x: 4, y: 3 },
-      bonus: { x: 1, y: 0 },
-      walls,
-      vents: [{ a: { x: 0, y: 2 }, b: { x: 5, y: 4 } }],
-      lasers,
-      guards,
-      par: 10,
-      minMovesWithBonus: null,
-      distinctRoutes: 2,
-      plantSlots: [],
-      houseGhost: [],
-    }),
-    [titlePreset, walls, lasers, guards]
+export const VaultBuilder = ({
+  draft,
+  competitionId,
+  canPublish,
+  onSave,
+  onPublish,
+}: Props) => {
+  const [layout, setLayout] = useState<VaultLayout>(
+    draft?.layout ?? emptyLayout
   );
-
-  const check = useMemo(() => validateCustomVault(floor), [floor]);
-
-  const playableFloor: FloorConfig = useMemo(() => {
-    if (check.valid && check.solved) {
-      return {
-        ...floor,
-        par: check.solved.minMoves ?? floor.par,
-        minMovesWithBonus: check.solved.minMovesWithBonus,
-        distinctRoutes: check.solved.distinctRoutes,
-        houseGhost: check.solved.bestRoute,
-      };
-    }
-    return floor;
-  }, [floor, check]);
-
-  const handleCellTap = (p: Point) => {
-    if (testMode && testState) {
-      if (testState.status !== 'playing') return;
-      const { nextState, event } = stepFloor(
-        playableFloor,
-        testState,
-        p,
-        'standard'
-      );
-      setTestState(nextState);
-      if (event === 'caught') {
-        sound.playCaught();
-      } else if (event === 'cleared') {
+  const [title, setTitle] = useState(draft?.title ?? PRESET_VAULT_TITLES[0]);
+  const [history, setHistory] = useState<VaultLayout[]>([]);
+  const [brush, setBrush] = useState<Brush>('wall');
+  const [selected, setSelected] = useState<Point | null>(null);
+  const [ventStart, setVentStart] = useState<Point | null>(null);
+  const [patrol, setPatrol] = useState<number | null>(null);
+  const [testState, setTestState] = useState<PlayState | null>(null);
+  const [proof, setProof] = useState<Point[] | null>(null);
+  const [message, setMessage] = useState(
+    'Choose an object, then tap a free tile.'
+  );
+  const [busy, setBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const moveFrom = useRef<Point | null>(null);
+  const floor = asFloor(layout, title);
+  const parsed = parseLayout(layout);
+  const commit = (next: VaultLayout) => {
+    setHistory((prev) => [...prev.slice(-29), layout]);
+    setLayout(next);
+    setProof(null);
+    setTestState(null);
+    setSelected(null);
+    setPatrol(null);
+    setMessage('Layout changed. Prove the new escape before publishing.');
+  };
+  const free = (p: Point, ignore?: Point) => {
+    if (ignore && samePoint(ignore, p)) return true;
+    return ![
+      layout.start,
+      layout.loot,
+      layout.exit,
+      ...(layout.bonus ? [layout.bonus] : []),
+      ...layout.walls,
+      ...layout.lasers,
+      ...layout.vents.flatMap((v) => [v.a, v.b]),
+      ...layout.guards.flatMap((g) => g.frames),
+    ].some((q) => samePoint(q, p));
+  };
+  const act = useCallback(
+    (point: Point) => {
+      if (!testState || testState.status !== 'playing') return;
+      const result = stepFloor(asFloor(layout), testState, point);
+      if (result.nextState.turn === testState.turn) return;
+      setTestState(result.nextState);
+      if (result.nextState.status === 'cleared') {
+        setProof(result.nextState.inputs);
         sound.playCleared();
-        setCreatorCleared(true);
-      } else if (event === 'loot') {
-        sound.playLoot();
-      } else if (event === 'bonus') {
-        sound.playBonus();
-      } else if (event === 'vent') {
-        sound.playVent();
-      } else if (event === 'wait') {
-        sound.playWait();
-      } else {
-        sound.playStep();
+        setMessage('Escape proven. You can publish this exact layout.');
+      } else if (result.nextState.status === 'caught') {
+        sound.playCaught();
+        setMessage(
+          'Caught in playtest. Adjust your timing or edit the layout.'
+        );
+      } else if (result.event === 'loot') sound.playLoot();
+      else if (result.event === 'vent') sound.playVent();
+      else if (result.event === 'wait') sound.playWait();
+      else sound.playStep();
+    },
+    [testState, layout]
+  );
+  useEffect(() => {
+    if (!testState) return;
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLSelectElement
+      )
+        return;
+      const delta =
+        event.key === 'ArrowUp' || event.key === 'w'
+          ? { x: 0, y: -1 }
+          : event.key === 'ArrowDown' || event.key === 's'
+            ? { x: 0, y: 1 }
+            : event.key === 'ArrowLeft' || event.key === 'a'
+              ? { x: -1, y: 0 }
+              : event.key === 'ArrowRight' || event.key === 'd'
+                ? { x: 1, y: 0 }
+                : event.key === ' '
+                  ? { x: 0, y: 0 }
+                  : null;
+      if (delta) {
+        event.preventDefault();
+        act({ x: testState.pos.x + delta.x, y: testState.pos.y + delta.y });
       }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [testState, act]);
+
+  const tap = (p: Point) => {
+    if (testState) {
+      act(p);
       return;
     }
-
-    if (
-      samePoint(p, floor.start) ||
-      samePoint(p, floor.exit) ||
-      samePoint(p, floor.loot) ||
-      (floor.bonus && samePoint(p, floor.bonus)) ||
-      floor.vents.some((v) => samePoint(v.a, p) || samePoint(v.b, p))
-    ) {
-      setStatusMsg('Tile reserved for Start, Exit, Loot, or Vent.');
+    if (patrol !== null) {
+      const guard = layout.guards[patrol];
+      if (!guard) return;
+      const last = guard.frames[guard.frames.length - 1]!;
+      const belongs = guard.frames.some((f) => samePoint(f, p));
+      if (
+        (!free(p) && !belongs) ||
+        Math.abs(last.x - p.x) + Math.abs(last.y - p.y) > 1 ||
+        guard.frames.length >= VAULT_LIMITS.frames
+      ) {
+        setMessage(
+          'Patrol: choose an adjacent free tile (8 frames max). End beside its first tile.'
+        );
+        return;
+      }
+      const frames = [...guard.frames, { ...p, dir: last.dir }];
+      setHistory((prev) => [...prev.slice(-29), layout]);
+      setLayout({
+        ...layout,
+        guards: layout.guards.map((g, i) =>
+          i === patrol ? { ...g, frames } : g
+        ),
+      });
+      setProof(null);
       return;
     }
-
-    const nextWalls = walls.filter((w) => !samePoint(w, p));
-    const nextLasers = lasers.filter((l) => !samePoint(l, p));
-    const nextGuards = guards.filter(
-      (g) => !(g.frames[0] && samePoint(g.frames[0], p))
-    );
-
-    setStatusMsg(null);
-    setCreatorCleared(false);
-
+    if (brush === 'select') {
+      if (moveFrom.current) {
+        const from = moveFrom.current;
+        moveFrom.current = null;
+        if (!free(p)) {
+          setMessage('Move onto a free tile.');
+          return;
+        }
+        const shift = (point: Point) => ({
+          x: point.x + p.x - from.x,
+          y: point.y + p.y - from.y,
+        });
+        const next: VaultLayout = {
+          ...layout,
+          start: samePoint(layout.start, from) ? p : layout.start,
+          loot: samePoint(layout.loot, from) ? p : layout.loot,
+          exit: samePoint(layout.exit, from) ? p : layout.exit,
+          bonus:
+            layout.bonus && samePoint(layout.bonus, from) ? p : layout.bonus,
+          walls: layout.walls.map((w) => (samePoint(w, from) ? p : w)),
+          lasers: layout.lasers.map((l) =>
+            samePoint(l, from) ? { ...l, ...p } : l
+          ),
+          vents: layout.vents.map((v) => ({
+            a: samePoint(v.a, from) ? p : v.a,
+            b: samePoint(v.b, from) ? p : v.b,
+          })),
+          guards: layout.guards.map((g) =>
+            samePoint(g.frames[0]!, from)
+              ? {
+                  ...g,
+                  frames: g.frames.map((f) => ({ ...shift(f), dir: f.dir })),
+                }
+              : g
+          ),
+        };
+        const check = parseLayout(next);
+        if (!check.ok) {
+          setMessage(check.message);
+          return;
+        }
+        commit(next);
+        return;
+      }
+      setSelected(p);
+      setMessage('Selected. Use Move or change its settings below.');
+      return;
+    }
     if (brush === 'erase') {
-      setWalls(nextWalls);
-      setLasers(nextLasers);
-      setGuards(nextGuards);
+      if (
+        [layout.start, layout.loot, layout.exit].some((q) => samePoint(q, p))
+      ) {
+        setMessage(
+          'Move objectives with their toolbar tools; they cannot be removed.'
+        );
+        return;
+      }
+      commit({
+        ...layout,
+        bonus: layout.bonus && samePoint(layout.bonus, p) ? null : layout.bonus,
+        walls: layout.walls.filter((w) => !samePoint(w, p)),
+        lasers: layout.lasers.filter((l) => !samePoint(l, p)),
+        vents: layout.vents.filter(
+          (v) => !samePoint(v.a, p) && !samePoint(v.b, p)
+        ),
+        guards: layout.guards.filter(
+          (g) => !g.frames.some((f) => samePoint(f, p))
+        ),
+      });
       return;
     }
-
-    if (brush === 'wall') {
-      if (nextWalls.length >= 10) {
-        setStatusMsg('Wall cap reached (10/10). Erase a wall first.');
+    if (!free(p)) {
+      setMessage(
+        'That tile is occupied. Select it to move it, or erase first.'
+      );
+      return;
+    }
+    if (brush === 'vent') {
+      if (layout.vents.length >= VAULT_LIMITS.vents) {
+        setMessage('All 3 vent pairs are placed.');
         return;
       }
-      setLasers(nextLasers);
-      setGuards(nextGuards);
-      setWalls([...nextWalls, p]);
-    } else if (brush === 'laser_even' || brush === 'laser_odd') {
-      if (nextLasers.length + nextGuards.length >= 6) {
-        setStatusMsg('Hazard cap reached (6/6). Erase a laser or sentry first.');
+      if (!ventStart) {
+        setVentStart(p);
+        setMessage('Tap the other end of this vent connection.');
         return;
       }
-      setWalls(nextWalls);
-      setGuards(nextGuards);
-      setLasers([
-        ...nextLasers,
-        {
-          x: p.x,
-          y: p.y,
-          period: 2,
-          onSteps: brush === 'laser_even' ? [0] : [1],
-        },
-      ]);
-    } else if (brush === 'sentry') {
-      if (nextGuards.length >= 4) {
-        setStatusMsg('Guard cap reached (4/4). Erase a sentry first.');
+      if (samePoint(ventStart, p)) {
+        setMessage('Choose a different tile for the other end.');
         return;
       }
-      if (nextLasers.length + nextGuards.length >= 6) {
-        setStatusMsg('Hazard cap reached (6/6). Erase a laser or sentry first.');
-        return;
-      }
-      setWalls(nextWalls);
-      setLasers(nextLasers);
-      setGuards([
-        ...nextGuards,
-        {
-          id: `g_${p.x}_${p.y}`,
-          range: 1 as const,
-          frames: [
-            { x: p.x, y: p.y, dir: 'N' as const },
-            { x: p.x, y: p.y, dir: 'E' as const },
-            { x: p.x, y: p.y, dir: 'S' as const },
-            { x: p.x, y: p.y, dir: 'W' as const },
-          ],
-        },
-      ]);
+      commit({ ...layout, vents: [...layout.vents, { a: ventStart, b: p }] });
+      setVentStart(null);
+      return;
+    }
+    let next = layout;
+    if (brush === 'start') next = { ...layout, start: p };
+    if (brush === 'loot') next = { ...layout, loot: p };
+    if (brush === 'exit') next = { ...layout, exit: p };
+    if (brush === 'ruby') next = { ...layout, bonus: p };
+    if (brush === 'wall') next = { ...layout, walls: [...layout.walls, p] };
+    if (brush === 'laser')
+      next = {
+        ...layout,
+        lasers: [...layout.lasers, { ...p, period: 2, onSteps: [0] }],
+      };
+    if (brush === 'guard')
+      next = {
+        ...layout,
+        guards: [
+          ...layout.guards,
+          {
+            id: `guard_${Date.now()}`,
+            range: 2,
+            frames: directions.map((dir) => ({ ...p, dir })),
+          },
+        ],
+      };
+    const check = parseLayout(next);
+    if (!check.ok) {
+      setMessage(check.message);
+      return;
+    }
+    commit(next);
+  };
+  const laserIndex = selected
+    ? layout.lasers.findIndex((l) => samePoint(l, selected))
+    : -1;
+  const guardIndex = selected
+    ? layout.guards.findIndex((g) =>
+        g.frames.some((f) => samePoint(f, selected))
+      )
+    : -1;
+  const updateGuard = (frames: GuardFrame[], range: 1 | 2) => {
+    if (guardIndex < 0) return;
+    const point = selected;
+    commit({
+      ...layout,
+      guards: layout.guards.map((g, i) =>
+        i === guardIndex ? { ...g, frames, range } : g
+      ),
+    });
+    setSelected(point);
+  };
+  const updateLaser = (period: number, onSteps: number[]) => {
+    const point = selected;
+    commit({
+      ...layout,
+      lasers: layout.lasers.map((l, i) =>
+        i === laserIndex ? { ...l, period, onSteps } : l
+      ),
+    });
+    setSelected(point);
+  };
+  const saving = async () => {
+    setBusy(true);
+    try {
+      setMessage(await onSave(title, layout));
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Draft could not save.'
+      );
+    } finally {
+      setBusy(false);
     }
   };
-
-  const hazardCount = lasers.length + guards.length;
-
   return (
-    <div className="w-full max-w-[560px] mx-auto px-3 py-3 flex flex-col gap-2.5">
+    <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="px-label text-[9px] text-[#D4A843]">
-            Vault Architect
+          <p className="px-label text-[9px] text-[#d4a843]">
+            Vault architect · {competitionId}
           </p>
-          <h2 className="px-title text-base font-bold text-[#F5EBD6]">
-            Build a Vault
-          </h2>
+          <h1 className="text-xl">Create your vault</h1>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!check.valid}
-            onClick={() => {
-              if (testMode) {
-                setTestMode(false);
-                setTestState(null);
-              } else {
-                setTestMode(true);
-                setTestState(createInitialPlayState(playableFloor));
-              }
-            }}
-            className={`px-btn min-h-[40px] px-2.5 py-1 text-[9px] disabled:opacity-40 ${
-              testMode
-                ? 'px-btn--teal font-bold'
-                : 'px-btn--ghost text-[#D4A843]'
-            }`}
-          >
-            {testMode ? 'Edit Grid' : 'Test Play'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-btn px-btn--ghost min-h-[40px] px-2.5 py-1 text-[9px] text-[#F5EBD6]/85"
-          >
-            Back
-          </button>
-        </div>
+        <span className="text-xs text-[#9cacc1]">One publication / day</span>
       </div>
-
-      {/* Preset Title Selector (No free text) */}
-      <div className="flex items-center gap-2">
-        <label
-          htmlFor="vault-title-select"
-          className="text-xs font-mono text-[#F5EBD6]/75"
-        >
-          TITLE
+      <div className="flex gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+          Title
+          <select
+            aria-label="Vault title"
+            value={title}
+            disabled={!!testState || busy}
+            onChange={(e) => setTitle(e.target.value)}
+            className="px-inset min-h-[40px] min-w-0 flex-1 px-2"
+          >
+            {PRESET_VAULT_TITLES.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
         </label>
-        <select
-          id="vault-title-select"
-          value={titlePreset}
-          onChange={(e) => setTitlePreset(e.target.value)}
-          disabled={testMode}
-          className="px-inset flex-1 min-h-[40px] px-2 py-1.5 text-[11px] text-[#F5EBD6] disabled:opacity-60"
+        <button
+          type="button"
+          disabled={busy || !parsed.ok}
+          onClick={() => void saving()}
+          className="px-btn px-2 text-[8px]"
         >
-          {PRESET_VAULT_TITLES.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
+          Save draft
+        </button>
       </div>
-
-      {/* Counter Badges + Brushes OR Test Play HUD */}
-      {!testMode ? (
+      {!testState && (
         <>
-          <div className="px-panel flex items-center justify-between px-2.5 py-1.5 font-mono text-[9px] text-[#F5EBD6]/80">
-            <span>
-              Walls <strong className="text-[#F5EBD6]">{walls.length}/10</strong>
-            </span>
-            <span>
-              Hazards{' '}
-              <strong className="text-[#E85D3F]">{hazardCount}/6</strong>
-            </span>
-            <span>
-              Guards <strong className="text-[#D4A843]">{guards.length}/4</strong>
-            </span>
-          </div>
-
           <div className="grid grid-cols-5 gap-1">
-            {(
-              [
-                ['wall', 'Wall'],
-                ['laser_even', 'Laser E'],
-                ['laser_odd', 'Laser O'],
-                ['sentry', 'Sentry'],
-                ['erase', 'Erase'],
-              ] as const
-            ).map(([b, label]) => (
+            {toolbar.map(([id, label]) => (
               <button
-                key={b}
+                key={id}
                 type="button"
-                onClick={() => setBrush(b)}
-                className={`px-btn min-h-[40px] py-1.5 text-[8px] ${
-                  brush === b
-                    ? 'px-btn--gold font-bold'
-                    : 'px-btn--ghost text-[#F5EBD6]/80'
-                }`}
+                aria-pressed={brush === id}
+                className={`px-btn min-h-[38px] text-[8px] ${brush === id ? 'px-btn--gold' : ''}`}
+                onClick={() => {
+                  setBrush(id);
+                  setVentStart(null);
+                  setPatrol(null);
+                  setSelected(null);
+                  moveFrom.current = null;
+                }}
               >
                 {label}
               </button>
             ))}
           </div>
+          <div className="flex items-center justify-between gap-1 text-[11px] text-[#a8b8cc]">
+            <span>Walls {layout.walls.length}/20</span>
+            <span>Vents {layout.vents.length}/3</span>
+            <span>Guards {layout.guards.length}/4</span>
+            <span>Hazards {layout.lasers.length + layout.guards.length}/8</span>
+          </div>
         </>
-      ) : (
-        <div className="px-panel flex items-center justify-between px-3 py-1.5 font-mono text-[9px]">
-          <span>
-            TEST MOVES{' '}
-            <strong className="text-[#F5EBD6]">{testState?.turn ?? 0}</strong>
-            <span className="text-[#F5EBD6]/55">/{playableFloor.par}</span>
-          </span>
-          <div className="flex items-center gap-1.5">
+      )}
+      <p
+        className="min-h-[30px] text-center text-sm text-[#e5cd91]"
+        role="status"
+      >
+        {message}
+      </p>
+      <VaultBoard
+        floor={floor}
+        playerPos={testState?.pos ?? layout.start}
+        playerRoute={testState?.route}
+        turn={testState?.turn ?? 0}
+        hasLoot={testState?.hasLoot ?? false}
+        hasBonus={testState?.hasBonus ?? false}
+        status={testState?.status ?? 'playing'}
+        caughtBy={testState?.caughtBy}
+        showGhost={false}
+        editorMode={!testState}
+        selectedSlot={selected ?? ventStart}
+        highlightSlots={
+          selected ? [selected] : ventStart ? [ventStart] : undefined
+        }
+        onCellTap={tap}
+      />
+      {selected && !testState && (
+        <div className="px-panel p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm">
+              Tile {selected.x + 1}, {selected.y + 1}
+            </span>
             <button
               type="button"
-              onClick={() => setTestShowGhost((g) => !g)}
-              className={`px-btn min-h-[32px] px-2 py-0.5 text-[8px] ${
-                testShowGhost
-                  ? 'px-btn--gold'
-                  : 'px-btn--ghost text-[#F5EBD6]/70'
-              }`}
+              className="px-btn px-2 py-2 text-[9px]"
+              onClick={() => {
+                moveFrom.current = selected;
+                setMessage(
+                  'Tap a free destination to move the selected object.'
+                );
+              }}
             >
-              GHOST
-            </button>
-            <button
-              type="button"
-              onClick={() => setTestState(createInitialPlayState(playableFloor))}
-              className="px-btn px-btn--ghost min-h-[32px] px-2 py-0.5 text-[8px]"
-            >
-              ↺ Reset
+              Move object
             </button>
           </div>
+          {laserIndex >= 0 &&
+            (() => {
+              const laser = layout.lasers[laserIndex]!;
+              return (
+                <>
+                  <label className="text-sm">
+                    Laser cycle{' '}
+                    <select
+                      aria-label="Laser period"
+                      value={laser.period}
+                      onChange={(e) => updateLaser(Number(e.target.value), [0])}
+                      className="px-inset p-2"
+                    >
+                      {[2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n}>
+                          {n} beats
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from({ length: laser.period }, (_, beat) => (
+                      <button
+                        key={beat}
+                        type="button"
+                        className={`px-btn px-2 py-2 text-[9px] ${laser.onSteps.includes(beat) ? 'px-btn--gold' : ''}`}
+                        onClick={() => {
+                          const steps = laser.onSteps.includes(beat)
+                            ? laser.onSteps.filter((n) => n !== beat)
+                            : [...laser.onSteps, beat];
+                          if (steps.length) updateLaser(laser.period, steps);
+                        }}
+                      >
+                        Beat {beat + 1}{' '}
+                        {laser.onSteps.includes(beat) ? 'ON' : 'off'}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
+          {guardIndex >= 0 &&
+            (() => {
+              const guard = layout.guards[guardIndex]!;
+              return (
+                <>
+                  <label className="text-sm">
+                    Guard vision{' '}
+                    <select
+                      aria-label="Guard range"
+                      value={guard.range}
+                      onChange={(e) =>
+                        updateGuard(
+                          guard.frames,
+                          e.target.value === '1' ? 1 : 2
+                        )
+                      }
+                      className="px-inset p-2"
+                    >
+                      <option value="1">1 tile</option>
+                      <option value="2">2 tiles</option>
+                    </select>
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="px-btn px-2 py-2 text-[8px]"
+                      onClick={() => {
+                        updateGuard([guard.frames[0]!], guard.range);
+                        setPatrol(guardIndex);
+                        setMessage(
+                          'Tap adjacent tiles to record a loop. Set each frame direction below.'
+                        );
+                      }}
+                    >
+                      Record patrol
+                    </button>
+                    <button
+                      type="button"
+                      className="px-btn px-2 py-2 text-[8px]"
+                      onClick={() =>
+                        updateGuard(
+                          directions.map((dir) => ({
+                            ...guard.frames[0]!,
+                            dir,
+                          })),
+                          guard.range
+                        )
+                      }
+                    >
+                      Spin in place
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {guard.frames.map((frame, i) => (
+                      <label key={i} className="text-[11px]">
+                        {i + 1}: {frame.x + 1},{frame.y + 1}
+                        <select
+                          aria-label={`Patrol frame ${i + 1} direction`}
+                          value={frame.dir}
+                          className="px-inset w-full p-1"
+                          onChange={(e) => {
+                            const dir = directions.find(
+                              (d) => d === e.target.value
+                            );
+                            if (dir)
+                              updateGuard(
+                                guard.frames.map((f, j) =>
+                                  j === i ? { ...f, dir } : f
+                                ),
+                                guard.range
+                              );
+                          }}
+                        >
+                          {directions.map((dir) => (
+                            <option key={dir}>{dir}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  {patrol !== null && (
+                    <button
+                      type="button"
+                      className="px-btn py-2 text-[9px]"
+                      onClick={() => {
+                        setPatrol(null);
+                        setMessage(
+                          parseLayout(layout).ok
+                            ? 'Patrol saved.'
+                            : 'Patrol must loop back beside its first tile.'
+                        );
+                      }}
+                    >
+                      Finish patrol
+                    </button>
+                  )}
+                </>
+              );
+            })()}
         </div>
       )}
-
-      <VaultBoard
-        floor={playableFloor}
-        playerPos={testMode && testState ? testState.pos : playableFloor.start}
-        {...(testMode && testState ? { playerRoute: testState.route, caughtBy: testState.caughtBy } : {})}
-        turn={testMode && testState ? testState.turn : 0}
-        hasLoot={testMode && testState ? testState.hasLoot : false}
-        hasBonus={testMode && testState ? testState.hasBonus : false}
-        status={testMode && testState ? testState.status : 'playing'}
-        showGhost={testMode ? testShowGhost : false}
-        onCellTap={handleCellTap}
-      />
-
-      {testMode && testState?.status === 'caught' && (
-        <div className="px-panel px-panel--danger flex items-center justify-between px-3 py-2 text-[11px]">
-          <span className="font-bold text-[#E85D3F]">
-            Caught during Test Play!
-          </span>
+      <div className="flex gap-2">
+        {!testState ? (
+          <>
+            <button
+              type="button"
+              disabled={!history.length || busy}
+              className="px-btn flex-1 py-2 text-[9px]"
+              onClick={() => {
+                const previous = history[history.length - 1];
+                if (previous) {
+                  setLayout(previous);
+                  setHistory(history.slice(0, -1));
+                  setProof(null);
+                  setSelected(null);
+                  setPatrol(null);
+                }
+              }}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="px-btn flex-1 py-2 text-[9px]"
+              onClick={() => {
+                if (confirmReset) {
+                  commit(emptyLayout());
+                  setConfirmReset(false);
+                } else {
+                  setConfirmReset(true);
+                  setMessage(
+                    'Tap Reset again to clear your layout. Undo can restore it.'
+                  );
+                }
+              }}
+            >
+              Reset{confirmReset ? ' again' : ''}
+            </button>
+          </>
+        ) : (
           <button
             type="button"
-            onClick={() => setTestState(createInitialPlayState(playableFloor))}
-            className="px-btn px-btn--danger px-2.5 py-1 text-[9px] font-bold"
+            className="px-btn flex-1 py-2 text-[9px]"
+            onClick={() => setTestState(null)}
           >
-            Retry
+            Edit layout
           </button>
-        </div>
-      )}
-
-      {testMode && testState?.status === 'cleared' && (
-        <div className="px-panel px-panel--green flex items-center justify-between px-3 py-2 text-[11px]">
-          <span className="font-bold text-[#4ADE80]">
-            Cleared in {testState.turn} moves! Ready to publish.
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setTestMode(false);
-              setTestState(null);
-            }}
-            className="px-btn px-btn--green px-2.5 py-1 text-[9px] font-bold"
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      {/* Live Solver Check */}
-      <div
-        className={`border-2 px-3 py-2 font-mono text-[9px] ${
-          check.valid
-            ? 'border-[#2c7a4b] bg-[#4ADE80]/10 text-[#4ADE80]'
-            : 'border-[#a83a2b] bg-[#E85D3F]/10 text-[#E85D3F]'
-        }`}
-      >
-        {check.valid && check.solved
-          ? `Solver Verified · Par ${check.solved.minMoves} · ${check.solved.distinctRoutes} routes${creatorCleared ? ' · Creator Cleared' : ''}`
-          : check.reason}
+        )}
+        <button
+          type="button"
+          disabled={!parsed.ok || busy || patrol !== null || !!ventStart}
+          className="px-btn px-btn--teal flex-1 py-2 text-[9px]"
+          onClick={() => {
+            setTestState(createInitialPlayState(floor));
+            setMessage(
+              'Play your solution: take the diamond, then reach Exit. Tap yourself to wait.'
+            );
+          }}
+        >
+          {testState
+            ? 'Retry playtest'
+            : proof
+              ? 'Playtest again'
+              : 'Prove escape'}
+        </button>
       </div>
-
+      {!parsed.ok && <p className="text-sm text-[#fb997f]">{parsed.message}</p>}
       <button
         type="button"
-        disabled={!check.valid || busy}
+        disabled={
+          !canPublish ||
+          !proof ||
+          !parsed.ok ||
+          busy ||
+          !!ventStart ||
+          patrol !== null
+        }
+        className="px-btn px-btn--gold min-h-[46px] text-[10px]"
         onClick={async () => {
+          if (!proof) return;
           setBusy(true);
-          const res = await onPublish(titlePreset, playableFloor);
-          setBusy(false);
-          setStatusMsg(res.message);
+          try {
+            await onPublish(title, layout, proof);
+          } catch (error) {
+            setMessage(
+              error instanceof Error ? error.message : 'Could not publish.'
+            );
+          } finally {
+            setBusy(false);
+          }
         }}
-        className="px-btn px-btn--gold w-full min-h-[44px] py-2.5 text-[10px] font-bold disabled:opacity-45"
       >
-        {busy ? 'Publishing...' : 'Publish to Raid Queue'}
+        {busy ? 'Saving…' : 'Publish proven vault'}
       </button>
-
-      {statusMsg && (
-        <p className="text-xs font-mono text-center text-[#2AA198]">
-          {statusMsg}
-        </p>
-      )}
-    </div>
+      <p className="text-center text-xs text-[#9cacc1]">
+        {!canPublish
+          ? 'Sign in to Reddit to publish, or return tomorrow if you already published.'
+          : proof
+            ? 'Publishing freezes this layout. Solution reveals at 00:00 UTC.'
+            : 'A manual escape is required. Editing invalidates the recorded proof.'}
+      </p>
+    </section>
   );
 };

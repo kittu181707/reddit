@@ -30,8 +30,8 @@
   "menu": {
     "items": [
       {
-        "label": "Post Today's Vaultline Case",
-        "description": "Create today's Vaultline daily heist post",
+        "label": "Post Today's Community Vaults",
+        "description": "Open the daily Vaultline creation and challenge thread",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
@@ -42,7 +42,11 @@
     "tasks": {
       "daily-vault": {
         "endpoint": "/internal/scheduler/daily-vault",
-        "cron": "0 14 * * *"
+        "cron": "0 0 * * *"
+      },
+      "settle-attempts": {
+        "endpoint": "/internal/scheduler/settle-attempts",
+        "cron": "* * * * *"
       }
     }
   },
