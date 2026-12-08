@@ -28,18 +28,17 @@ void test('the Dec 8-20 launch schedule is fully verified', () => {
       metrics.nearOptimalSolutions <= DAILY_VAULT_RULES.maxNearOptimalSolutions
     );
     assert.ok(metrics.decoyBranches >= DAILY_VAULT_RULES.minDecoyBranches);
-    assert.ok(
-      metrics.difficulty === 'Hard' || metrics.difficulty === 'Brutal',
-      row.dayKey
-    );
+    assert.equal(metrics.difficulty, 'Brutal', row.dayKey);
     assert.deepEqual(
       new Set(row.vault.layout.security?.map((tile) => tile.kind)),
-      new Set(['shutter', 'turnstile', 'plate'])
+      new Set(['shutter', 'turnstile', 'plate', 'hole', 'mine'])
     );
+    assert.ok(row.vault.layout.walls.length <= 32, row.dayKey);
+    assert.ok(row.vault.layout.lasers.length >= 2, row.dayKey);
     assert.ok(row.vault.layout.guards.length > 0);
     for (const guard of row.vault.layout.guards) {
       assert.ok(
-        new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size > 1,
+        new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size >= 4,
         row.dayKey
       );
     }

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   canStep,
   DIR_DELTA,
   getGuardFrame,
   getGuardVisionTiles,
   isLaserActive,
+  isMineArmed,
   isWall,
   samePoint,
   type PlayState,
@@ -87,12 +88,21 @@ export const VaultBoard = ({
       : false;
 
   const rawId = useId();
+  const [inspected, setInspected] = useState<Point | null>(null);
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const id = (name: string) => `vl-${uid}-${name}`;
 
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
   const characterPixel = 2;
+  const actorPosition = (point: Point) =>
+    `translate(${cx(point.x)}px, ${cy(point.y)}px)`;
+  const previousPlayer = playerRoute?.at(-2);
+  const ventJump =
+    previousPlayer &&
+    Math.abs(previousPlayer.x - playerPos.x) +
+      Math.abs(previousPlayer.y - playerPos.y) >
+      1;
   const canMoveTo = useCallback(
     (point: Point) =>
       status === 'playing' &&
@@ -257,13 +267,37 @@ export const VaultBoard = ({
     guardBeam(guard, turn + 1)
   );
 
-  const guardsByRow: Array<Array<{ guard: GuardSpec; x: number; y: number }>> =
-    Array.from({ length: floor.size }, () => []);
-  for (const g of floor.guards) {
-    const cur = getGuardFrame(g, turn);
-    const row = guardsByRow[cur.y];
-    if (row) row.push({ guard: g, x: cur.x, y: cur.y });
-  }
+  const tileLabel = (point: Point) => {
+    const security = floor.security?.find((tile) => samePoint(tile, point));
+    const laser = floor.lasers.find((tile) => samePoint(tile, point));
+    const guard = floor.guards.find((officer) =>
+      samePoint(getGuardFrame(officer, turn), point)
+    );
+    if (guard)
+      return `Police · ${new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size}-tile patrol`;
+    if (isWall(floor, point)) return 'Wall · blocked';
+    if (security?.kind === 'mine')
+      return isMineArmed(security, turn + 1)
+        ? 'Landmine · armed next turn. Wait or use another route.'
+        : 'Landmine · disarmed next turn. Safe to cross if the patrol is clear.';
+    if (security) return securityLabel(security, hasLoot);
+    if (laser)
+      return isLaserActive(laser, turn + 1)
+        ? 'Laser · active next turn'
+        : 'Laser · off next turn';
+    if (samePoint(floor.loot, point) && !hasLoot)
+      return 'Diamond · collect to unlock the exit';
+    if (samePoint(floor.exit, point))
+      return hasLoot
+        ? 'Exit · ready to escape'
+        : 'Exit · locked until you have the diamond';
+    if (
+      floor.vents.some(({ a, b }) => samePoint(a, point) || samePoint(b, point))
+    )
+      return 'Vent · move to its paired grate';
+    if (samePoint(floor.start, point)) return 'Start';
+    return 'Floor';
+  };
 
   return (
     <div className="vault-surround pixel-frame w-full select-none">
@@ -275,6 +309,7 @@ export const VaultBoard = ({
           role="group"
           aria-label={`${floor.title}, 8 by 8 vault`}
           tabIndex={editorMode ? -1 : 0}
+          onPointerLeave={() => setInspected(null)}
         >
           <defs>
             {/* Pixel-stepped diagonal red/orange hazard stripes */}
@@ -1121,6 +1156,22 @@ export const VaultBoard = ({
               y={cy(tile.y)}
               size={cell}
               hasLoot={hasLoot}
+              turn={turn}
+            />
+          ))}
+
+          {floor.guards.map((guard) => (
+            <polyline
+              key={`trace-${guard.id}`}
+              pointerEvents="none"
+              points={[...guard.frames, guard.frames[0]!]
+                .map((tile) => `${cx(tile.x)},${cy(tile.y)}`)
+                .join(' ')}
+              fill="none"
+              stroke="#c5b3ff"
+              strokeOpacity=".55"
+              strokeWidth="2"
+              strokeDasharray="3 5"
             />
           ))}
 
@@ -1676,191 +1727,142 @@ export const VaultBoard = ({
                     </g>
                   );
                 })()}
-
-              {/* Pixel Police Officer Characters on Row y */}
-              {(guardsByRow[y] ?? []).map(({ guard: g, x, y: gyIdx }) => {
-                const cur = getGuardFrame(g, turn);
-                const prev = getGuardFrame(g, Math.max(0, turn - 1));
-                const motion: CSSProperties & {
-                  '--patrol-x': string;
-                  '--patrol-y': string;
-                } = {
-                  '--patrol-x': `${(prev.x - cur.x) * cell}px`,
-                  '--patrol-y': `${(prev.y - cur.y) * cell}px`,
-                };
-                const gx = cx(x);
-                const gy = cy(gyIdx);
-                const torch = getPoliceTorchPose(
-                  gx,
-                  gy,
-                  cur.dir,
-                  characterPixel
-                );
-                const spottedPlayer =
-                  status === 'caught' &&
-                  caughtBy === 'guard' &&
-                  getGuardVisionTiles(floor, g, turn).some((t) =>
-                    samePoint(t, playerPos)
-                  );
-                return (
-                  <g
-                    key={`cop-${g.id}-${turn}`}
-                    data-patrol-tile={`${cur.x},${cur.y}`}
-                    className={samePoint(prev, cur) ? undefined : 'patrol-step'}
-                    style={motion}
-                  >
-                    <rect
-                      x={gx - 15}
-                      y={gy + 23}
-                      width={30}
-                      height={6}
-                      fill="#040711"
-                      fillOpacity="0.55"
-                    />
-
-                    <HeistCharacter
-                      kind="cop"
-                      facing={cur.dir}
-                      cx={gx}
-                      cy={gy}
-                      px={characterPixel}
-                    />
-
-                    <circle
-                      cx={torch.lensX}
-                      cy={torch.lensY}
-                      r="17"
-                      fill={`url(#${id('torch-lens')})`}
-                    />
-                    <circle
-                      cx={torch.lensX}
-                      cy={torch.lensY}
-                      r="2.6"
-                      fill="#fffdf5"
-                    />
-
-                    {spottedPlayer && (
-                      <g className="animate-alert-pop">
-                        <rect
-                          x={gx - 10}
-                          y={gy - 36}
-                          width={20}
-                          height={18}
-                          fill="#fbbf24"
-                          stroke="#091124"
-                          strokeWidth="2"
-                        />
-                        <path
-                          d={`M ${gx - 2} ${gy - 33} h 4 v 7 h -4 z m 0 9 h 4 v 3 h -4 z`}
-                          fill="#091124"
-                        />
-                      </g>
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Full-body masked thief, matching the supplied character art. */}
-              {playerPos.y === y &&
-                (() => {
-                  const tx = cx(playerPos.x);
-                  const ty = cy(playerPos.y);
-                  return (
-                    <g>
-                      {status === 'caught' && (
-                        <rect
-                          x={tx - 24}
-                          y={ty - 24}
-                          width={48}
-                          height={48}
-                          fill="#ef4444"
-                          fillOpacity="0.28"
-                          stroke="#ef4444"
-                          strokeWidth="3"
-                          className="animate-caught-flare"
-                        />
-                      )}
-                      {/* A gold floor marker identifies the thief in every direction. */}
-                      <rect
-                        x={tx - 15}
-                        y={ty + 23}
-                        width={30}
-                        height={6}
-                        fill="#040711"
-                        fillOpacity="0.55"
-                      />
-                      <rect
-                        x={tx - 26}
-                        y={ty - 26}
-                        width={52}
-                        height={52}
-                        fill="#fbbf24"
-                        fillOpacity="0.16"
-                        stroke={
-                          status === 'caught'
-                            ? '#ef4444'
-                            : status === 'cleared'
-                              ? '#4ade80'
-                              : '#fbbf24'
-                        }
-                        strokeWidth="2"
-                      />
-
-                      <HeistCharacter
-                        kind="thief"
-                        facing={playerFacing}
-                        cx={tx}
-                        cy={ty}
-                        px={characterPixel}
-                      />
-
-                      {/* Carried Diamond indicator when looted */}
-                      {hasLoot && (
-                        <PixelSprite
-                          grid={DIAMOND_GRID}
-                          palette={DIAMOND_PALETTE}
-                          cx={tx + 17}
-                          cy={ty - 12}
-                          px={1.1}
-                        />
-                      )}
-                    </g>
-                  );
-                })()}
             </g>
           ))}
+
+          {/* Keep the same actor nodes across rows and turns so quick inputs
+              continue from the currently displayed position. */}
+          <g pointerEvents="none">
+            {floor.guards.map((guard) => {
+              const frame = getGuardFrame(guard, turn);
+              const torch = getPoliceTorchPose(0, 0, frame.dir, characterPixel);
+              const spotted =
+                status === 'caught' &&
+                caughtBy === 'guard' &&
+                getGuardVisionTiles(floor, guard, turn).some((tile) =>
+                  samePoint(tile, playerPos)
+                );
+              return (
+                <g
+                  key={guard.id}
+                  className="board-character"
+                  data-patrol-tile={`${frame.x},${frame.y}`}
+                  style={{ transform: actorPosition(frame) }}
+                >
+                  <rect
+                    x="-15"
+                    y="23"
+                    width="30"
+                    height="6"
+                    fill="#040711"
+                    fillOpacity=".55"
+                  />
+                  <HeistCharacter
+                    kind="cop"
+                    facing={frame.dir}
+                    cx={0}
+                    cy={0}
+                    px={characterPixel}
+                  />
+                  <circle
+                    cx={torch.lensX}
+                    cy={torch.lensY}
+                    r="17"
+                    fill={`url(#${id('torch-lens')})`}
+                  />
+                  <circle
+                    cx={torch.lensX}
+                    cy={torch.lensY}
+                    r="2.6"
+                    fill="#fffdf5"
+                  />
+                  {spotted && (
+                    <g className="animate-alert-pop">
+                      <rect
+                        x="-10"
+                        y="-36"
+                        width="20"
+                        height="18"
+                        fill="#fbbf24"
+                        stroke="#091124"
+                        strokeWidth="2"
+                      />
+                      <path d="M-2-33h4v7h-4zm0 9h4v3h-4z" fill="#091124" />
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+            <g
+              className={
+                ventJump
+                  ? 'board-character board-character--warp'
+                  : 'board-character'
+              }
+              data-thief-tile={`${playerPos.x},${playerPos.y}`}
+              style={{ transform: actorPosition(playerPos) }}
+            >
+              {status === 'caught' && (
+                <rect
+                  x="-24"
+                  y="-24"
+                  width="48"
+                  height="48"
+                  fill="#ef4444"
+                  fillOpacity=".28"
+                  stroke="#ef4444"
+                  strokeWidth="3"
+                  className="animate-caught-flare"
+                />
+              )}
+              <rect
+                x="-15"
+                y="23"
+                width="30"
+                height="6"
+                fill="#040711"
+                fillOpacity=".55"
+              />
+              <rect
+                x="-26"
+                y="-26"
+                width="52"
+                height="52"
+                fill="#fbbf24"
+                fillOpacity=".16"
+                stroke={
+                  status === 'caught'
+                    ? '#ef4444'
+                    : status === 'cleared'
+                      ? '#4ade80'
+                      : '#fbbf24'
+                }
+                strokeWidth="2"
+              />
+              <HeistCharacter
+                kind="thief"
+                facing={playerFacing}
+                cx={0}
+                cy={0}
+                px={characterPixel}
+              />
+              {hasLoot && (
+                <PixelSprite
+                  grid={DIAMOND_GRID}
+                  palette={DIAMOND_PALETTE}
+                  cx={17}
+                  cy={-12}
+                  px={1.1}
+                />
+              )}
+            </g>
+          </g>
 
           {/* Layer 3: Full-cell Hit Targets */}
           {Array.from({ length: floor.size }).map((_, y) =>
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
-              const security = floor.security?.find((tile) =>
-                samePoint(tile, p)
-              );
-              const label = [
-                isWall(floor, p) ? 'wall' : '',
-                security ? securityLabel(security, hasLoot) : '',
-                samePoint(p, floor.start) ? 'start' : '',
-                samePoint(p, floor.loot) && !hasLoot ? 'diamond' : '',
-                samePoint(p, floor.exit)
-                  ? hasLoot
-                    ? 'open exit'
-                    : 'locked exit'
-                  : '',
-                floor.vents.some(
-                  (vent) => samePoint(p, vent.a) || samePoint(p, vent.b)
-                )
-                  ? 'vent'
-                  : '',
-                floor.lasers.some(
-                  (laser) =>
-                    samePoint(p, laser) && isLaserActive(laser, turn + 1)
-                )
-                  ? 'laser next turn'
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(', ');
+              const label = tileLabel(p);
               const canReach = canMoveTo(p);
               const isSlot = slotSet.has(`${x},${y}`);
               return (
@@ -1875,10 +1877,14 @@ export const VaultBoard = ({
                   aria-label={
                     !editorMode && canReach && samePoint(p, playerPos)
                       ? 'Wait on your tile'
-                      : `Tile ${x + 1}, ${y + 1}${label ? `, ${label}` : ''}`
+                      : `Tile ${x + 1}, ${y + 1}, ${label}`
                   }
                   aria-disabled={!interactive || !(editorMode || canReach)}
                   data-cell={`${x},${y}`}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType !== 'touch') setInspected(p);
+                  }}
+                  onFocus={() => setInspected(p)}
                   tabIndex={interactive && (editorMode || canReach) ? 0 : -1}
                   onClick={(event) => {
                     if (!interactive) return;
@@ -1914,6 +1920,7 @@ export const VaultBoard = ({
                       )
                       .sort((a, b) => a.distance - b.distance)[0];
                     if (snap) onCellTap(snap.point);
+                    else setInspected(p);
                   }}
                   onKeyDown={(e) => {
                     if (
@@ -1925,11 +1932,7 @@ export const VaultBoard = ({
                       onCellTap(p);
                     }
                   }}
-                  className={
-                    interactive && (editorMode || canReach || isSlot)
-                      ? 'cursor-pointer'
-                      : 'cursor-default'
-                  }
+                  className={`tile-target ${interactive && (editorMode || canReach || isSlot) ? 'cursor-pointer' : 'cursor-default'}`}
                 />
               );
             })
@@ -1959,6 +1962,15 @@ export const VaultBoard = ({
           {floor.size}×{floor.size}
         </span>
       </div>
+      <p
+        data-tile-inspector
+        className="min-h-10 px-2 pt-1 text-xs leading-snug text-[#d1c6e2]"
+        aria-live="polite"
+      >
+        {inspected
+          ? `${inspected.x + 1}, ${inspected.y + 1} · ${tileLabel(inspected)}`
+          : 'Hover or focus a tile to inspect its timing and rules.'}
+      </p>
     </div>
   );
 };

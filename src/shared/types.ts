@@ -7,5 +7,9 @@ export type GuardSpec = { id: string; range: 1 | 2; frames: GuardFrame[] };
 export type LaserSpec = Point & { period: number; onSteps: number[] };
 export type VentPair = { a: Point; b: Point };
 export type SecurityTile = Point &
-  ({ kind: 'shutter' | 'plate' } | { kind: 'turnstile'; dir: Direction });
+  (
+    | { kind: 'shutter' | 'plate' | 'hole' }
+    | { kind: 'turnstile'; dir: Direction }
+    | { kind: 'mine'; armedOn: 0 | 1 }
+  );
 export type FloorConfig = VaultLayout & { title: string };

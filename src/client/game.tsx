@@ -4,6 +4,7 @@ import {
   StrictMode,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -137,6 +138,22 @@ function Legend({ layout }: { layout: VaultLayout }) {
           Plate · don’t wait here
         </span>
       )}
+      {security.has('hole') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#b6bde0]" aria-hidden="true">
+            ⬔
+          </span>{' '}
+          Hole · avoid
+        </span>
+      )}
+      {security.has('mine') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#ff9e80]" aria-hidden="true">
+            ✷
+          </span>{' '}
+          Mine · cross when disarmed
+        </span>
+      )}
     </div>
   );
 }
@@ -192,14 +209,13 @@ function Leaderboard({ init }: { init: InitResponse }) {
         <span className="font-mono text-xs text-[#92abbd]">
           {board.crowdVisible
             ? `${board.clears}/${board.plays} cracked`
-            : 'Awaiting plays'}
+            : 'Awaiting first escape'}
         </span>
       }
     >
       {!board.crowdVisible ? (
         <p className="text-sm leading-snug text-[#a8b8cc]">
-          The crowd board unlocks at 5 verified plays today. Until then, only
-          your own result is shown.
+          The leaderboard opens as soon as one player escapes today’s vault.
         </p>
       ) : board.rows.length === 0 ? (
         <p className="text-sm text-[#a8b8cc]">No verified cracks yet today.</p>
@@ -258,42 +274,138 @@ function RaidList({
   cards: RaidCard[];
   recent: RaidCard | null;
   onRaid: (card: RaidCard) => void;
-  onReport: (id: string, reason: 'unsafe' | 'unfair' | 'broken') => void;
+  onReport: (
+    id: string,
+    reason: 'unsafe' | 'unfair' | 'broken'
+  ) => Promise<boolean>;
   onToggleReport: (id: string) => void;
   reporting: string | null;
   busy: boolean;
 }) {
+  const [query, setQuery] = useState('');
+  const [result, setResult] = useState<{
+    username: string;
+    vaults: RaidCard[];
+  } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const searchRequest = useRef<AbortController | null>(null);
+  const searchId = useId();
+
+  useEffect(() => () => searchRequest.current?.abort(), []);
+
+  const searchByUsername = async () => {
+    const username = query.trim().replace(/^\/?u\//i, '');
+    if (!username) {
+      setSearchError('Enter a Reddit username.');
+      return;
+    }
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    setSearching(true);
+    setSearchError('');
+    try {
+      const { vaults } = await raceApi.raids(username, controller.signal);
+      if (!controller.signal.aborted) setResult({ username, vaults });
+    } catch (error) {
+      if (!controller.signal.aborted) setSearchError(errorText(error));
+    } finally {
+      if (searchRequest.current === controller) {
+        searchRequest.current = null;
+        setSearching(false);
+      }
+    }
+  };
+
+  const shown = result?.vaults ?? cards;
+  const includeRecent =
+    recent && !result && !shown.some((card) => card.id === recent.id);
+
   return (
     <Section
-      title="Choose a vault to chase"
+      title="Chase player vaults"
       action={
-        <span className="font-mono text-xs text-[#92abbd]">
-          {cards.some((card) => card.isCrew)
-            ? 'Crew fill included'
-            : '72h window'}
-        </span>
+        <span className="font-mono text-xs text-[#92abbd]">72h window</span>
       }
     >
-      {cards.length === 0 && (
-        <p className="text-sm text-[#a8b8cc]">
-          You’re up to date. New vaults will appear here as they’re published.
+      <form
+        role="search"
+        aria-label="Find a vault by Reddit username"
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void searchByUsername();
+        }}
+      >
+        <label htmlFor={searchId} className="text-sm text-[#d9cede]">
+          Reddit username
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={searchId}
+            type="search"
+            maxLength={23}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="u/username"
+            className="px-inset min-h-11 min-w-0 flex-1 px-3 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={!query.trim() || searching}
+            className="px-btn px-btn--teal min-h-11 shrink-0 px-3 text-sm"
+          >
+            {searching ? 'Searching…' : 'Search'}
+          </button>
+        </div>
+        {(result || searchError || searching) && (
+          <button
+            type="button"
+            className="px-btn min-h-9 self-start px-2 text-xs"
+            onClick={() => {
+              searchRequest.current?.abort();
+              searchRequest.current = null;
+              setSearching(false);
+              setResult(null);
+              setSearchError('');
+              setQuery('');
+            }}
+          >
+            Show all vaults
+          </button>
+        )}
+      </form>
+      {searchError && (
+        <p role="status" className="text-sm text-[#fecdd3]">
+          {searchError}
         </p>
       )}
-      {[...cards, ...(recent ? [recent] : [])].map((card) => (
+      {result && (
+        <p className="text-xs text-[#e6c46e]" role="status">
+          Results for u/{result.username}
+        </p>
+      )}
+      {shown.length === 0 && !includeRecent && (
+        <p className="text-sm text-[#a8b8cc]">
+          {result
+            ? `No live vaults available from u/${result.username}.`
+            : 'No other players have a vault available to chase yet. New Reddit player vaults appear here when published.'}
+        </p>
+      )}
+      {[...shown, ...(includeRecent ? [recent] : [])].map((card) => (
         <div
           key={card.id}
           className="border-2 border-[#24384e] bg-[#0b1320] p-2"
         >
-          {card.played && (
-            <p className="mb-1 text-xs font-mono text-[#e6c46e]">LAST RAID</p>
+          {card.id === recent?.id && (
+            <p className="mb-1 text-xs font-mono text-[#e6c46e]">LAST CHASE</p>
           )}
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-sm text-[#f5ebd6]">{card.title}</p>
               <p className="font-mono text-xs text-[#92abbd]">
-                {card.isCrew
-                  ? 'Vaultline Crew · Crew vault'
-                  : `by ${card.author.username}`}
+                by u/{card.author.username}
               </p>
             </div>
             <DifficultyChip difficulty={card.difficulty} />
@@ -334,7 +446,20 @@ function RaidList({
                   type="button"
                   className="px-btn min-h-[34px] px-2 text-xs"
                   disabled={busy}
-                  onClick={() => onReport(card.id, reason)}
+                  onClick={() =>
+                    void onReport(card.id, reason).then((hidden) => {
+                      if (hidden)
+                        setResult(
+                          (current) =>
+                            current && {
+                              ...current,
+                              vaults: current.vaults.filter(
+                                (item) => item.id !== card.id
+                              ),
+                            }
+                        );
+                    })
+                  }
                 >
                   {reason}
                 </button>
@@ -914,8 +1039,10 @@ export const App = () => {
       setReporting(null);
       notify(response.message);
       await refresh(true);
+      return response.hidden;
     } catch (e) {
       setError(errorText(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -1195,25 +1322,6 @@ export const App = () => {
               </p>
             </section>
 
-            {init.user && !init.trainingDone && (
-              <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
-                <div>
-                  <p className="px-label text-xs text-[#99f6e4]">FIRST TIME?</p>
-                  <p className="text-sm leading-snug">
-                    Practice vault. No clock, no rank, guided first step.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="px-btn px-btn--teal min-h-[42px] px-2 text-xs"
-                  disabled={busy}
-                  onClick={() => requestStart('training')}
-                >
-                  Practice
-                </button>
-              </section>
-            )}
-
             <div id="standings">
               <Leaderboard init={init} />
             </div>
@@ -1230,7 +1338,7 @@ export const App = () => {
             onToggleReport={(id) =>
               setReporting((current) => (current === id ? null : id))
             }
-            onReport={(id, reason) => void report(id, reason)}
+            onReport={report}
           />
         )}
 
@@ -1273,8 +1381,7 @@ export const App = () => {
               </>
             ) : (
               <p className="text-sm leading-snug text-[#a8b8cc]">
-                Clear today’s vault or finish the practice run to unlock the
-                builder.
+                Sign in to Reddit to create and publish your own vault.
               </p>
             )}
             {init.builder.earlierVaults.length > 0 && (

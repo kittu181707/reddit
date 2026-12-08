@@ -4,26 +4,26 @@ Crack today’s vault faster than anyone. Then build one nobody else can crack.
 
 Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Space or a tap on your own tile waits a turn.
 
-Police patrols and lasers advance after every move or wait. Diamond gates open after you take the diamond. Enter one-way turnstiles in the direction of their arrows, cross pressure plates without waiting, and use paired vents to move between grates. New players can finish an untimed practice vault with a highlighted first move. Sound effects are on by default; music is opt-in.
+Police patrols and lasers advance after every move or wait. Diamond gates open after you take the diamond. Enter turnstiles with their arrows, cross pressure plates without waiting, and use paired vents to move between grates. Avoid holes and enter landmine tiles only on disarmed beats. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
 
 ## The race clock
 
 - Your first ranked clear is final. The score adds up server-measured time spent in **all** attempts, including abandoned and caught runs. Time between attempts is off the clock.
 - A catch adds **10 seconds**. An optional hint adds **20 seconds**, up to three per UTC day. Each attempt closes after five minutes or at UTC rollover, whichever comes first. Reopening a saved attempt resumes its clock and position.
-- Standings sort by time including penalties, then fewer attempts, fewer moves, and earliest clear. The top ten appear after five distinct racers enter. You can see your own verified rank even if the crowd board is hidden or you are outside the top ten.
+- The leaderboard opens on the first verified escape. Standings sort by time including penalties, then fewer attempts, fewer moves, and earliest clear. You can see your verified rank even if you are outside the top ten.
 - Use the Dossier to copy your result or explicitly post it to the day’s thread. Result lines look like `Cracked in 41s, 2 tries`.
 
 ## Create and chase
 
-After a ranked clear or practice clear, choose a preset title and build up to one vault per UTC day. Templates, undo and redo are available in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to raids for **72 hours**, then archive. Your loot stays with you when anyone raids your vault.
+Any signed-in Reddit player can choose a preset title and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
 
-The raid queue offers up to three unplayed vaults, prioritizing recent player creations and a spread of difficulties. Ten labeled Crew layouts fill empty slots. Each vault tracks its three fastest real clears. A player vault published today needs at least five distinct raiders today to qualify for **Vault of the Day**. Raiders can report a vault after playing it. Three distinct reports hide it. The **View Vaultline Raid Reports** moderator menu shows recent reports and hides.
+Chase shows live vaults other Reddit players published. Browse the latest unplayed vaults or search by Reddit username, with or without `u/`. Each vault tracks its three fastest real clears. A vault published today needs at least five distinct raiders today to qualify for **Vault of the Day**. Raiders can report a vault after playing it. Three distinct reports hide it. The **View Vaultline Raid Reports** moderator menu shows recent reports and hides.
 
 ## Verification
 
 Authenticated Reddit identity, attempts, drafts and standings use Devvit Redis. The server accepts one legal move at a time and replays the saved moves before awarding a result. It also replays builder proofs and rejects vaults that fall outside the Medium–Brutal validation limits.
 
-Daily layouts are deterministic from the UTC date, use symmetry-normalized hashes, and fall back to the last verified layout if generation cannot supply a new one. The solver checks Hard or Brutal difficulty, PAR 16–28, at most three shortest spatial routes and 12 routes within four moves of PAR, at least three decoy branches, and limits on patrol cycles, laser timing and hazard density. Alternative routes group wait timings and exclude loops within either leg of the route. The December 8–20, 2026 schedule is covered by tests.
+Daily layouts are deterministic from the UTC date and have open side rooms and four-tile patrol loops. The solver searches location, loot status, and hazard phase together, verifies each escape, and scores candidates on PAR, misleading branches, tight timing, and few near-optimal routes. Verified layouts have PAR 16–28, at most three shortest spatial routes and 12 within four moves of PAR, at least three decoy branches, and bounded security density. Wait timings are grouped, and loops within either leg of a route are excluded. Symmetry-normalized hashes prevent duplicates; if a new layout fails verification, the last verified layout is used. Tests cover December 8–20, 2026.
 
 ```bash
 npm ci

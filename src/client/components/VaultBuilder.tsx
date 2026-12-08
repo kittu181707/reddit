@@ -13,6 +13,7 @@ import {
   directionBetween,
   DIR_DELTA,
   inBounds,
+  isAdjacentOrSame,
   samePoint,
   stepFloor,
   type PlayState,
@@ -36,6 +37,8 @@ type Brush =
   | 'shutter'
   | 'turnstile'
   | 'plate'
+  | 'hole'
+  | 'mine'
   | 'ruby'
   | 'erase';
 type Props = {
@@ -62,6 +65,8 @@ const toolbar: Array<[Brush, string]> = [
   ['shutter', 'Gate'],
   ['turnstile', 'Turnstile'],
   ['plate', 'Plate'],
+  ['hole', 'Hole'],
+  ['mine', 'Landmine'],
   ['ruby', 'Ruby'],
   ['erase', 'Erase'],
 ];
@@ -89,20 +94,51 @@ function templateLayout(name: string): VaultLayout {
         { x: 5, y: 4, kind: 'shutter' },
         { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
         { x: 3, y: 2, kind: 'plate' },
+        { x: 4, y: 4, kind: 'mine', armedOn: 1 },
+        { x: 2, y: 6, kind: 'hole' },
       ],
       guards: [
         {
           id: 'guard_1',
           range: 1,
           frames: [
-            { x: 6, y: 7, dir: 'E' },
+            { x: 6, y: 6, dir: 'E' },
+            { x: 7, y: 6, dir: 'S' },
             { x: 7, y: 7, dir: 'W' },
+            { x: 6, y: 7, dir: 'N' },
           ],
         },
       ],
     };
   }
   return layout;
+}
+
+function starterPatrol(
+  start: Point,
+  isFreeTile: (tile: Point) => boolean
+): GuardFrame[] | null {
+  const extend = (path: Point[]): Point[] | null => {
+    if (path.length === 4) return path;
+    const last = path[path.length - 1]!;
+    for (const { x, y } of Object.values(DIR_DELTA)) {
+      const next = { x: last.x + x, y: last.y + y };
+      if (!isFreeTile(next) || path.some((tile) => samePoint(tile, next)))
+        continue;
+      const candidate = extend([...path, next]);
+      if (candidate) return candidate;
+    }
+    return null;
+  };
+  const path = extend([start]);
+  if (!path) return null;
+  const track = isAdjacentOrSame(path[3]!, start)
+    ? path
+    : [...path, ...path.slice(1, -1).reverse()];
+  return track.map((tile, index) => ({
+    ...tile,
+    dir: directionBetween(tile, track[(index + 1) % track.length]!),
+  }));
 }
 
 export const VaultBuilder = ({
@@ -335,7 +371,7 @@ export const VaultBuilder = ({
         ...layout,
         lasers: [...layout.lasers, { ...p, period: 2, onSteps: [0] }],
       };
-    if (brush === 'plate' || brush === 'shutter')
+    if (brush === 'plate' || brush === 'shutter' || brush === 'hole')
       next = {
         ...layout,
         security: [...(layout.security ?? []), { ...p, kind: brush }],
@@ -348,15 +384,21 @@ export const VaultBuilder = ({
           { ...p, kind: 'turnstile', dir: 'E' },
         ],
       };
+    if (brush === 'mine')
+      next = {
+        ...layout,
+        security: [
+          ...(layout.security ?? []),
+          { ...p, kind: 'mine', armedOn: 1 },
+        ],
+      };
     if (brush === 'guard') {
-      const nextTile = directions
-        .map((dir) => ({
-          x: p.x + DIR_DELTA[dir].x,
-          y: p.y + DIR_DELTA[dir].y,
-        }))
-        .find((tile) => inBounds(tile, layout.size) && free(tile));
-      if (!nextTile) {
-        setMessage('A patrol needs two adjacent free tiles.');
+      const frames = starterPatrol(
+        p,
+        (tile) => inBounds(tile, layout.size) && free(tile)
+      );
+      if (!frames) {
+        setMessage('Leave four connected free tiles for a patrol.');
         return;
       }
       next = {
@@ -366,10 +408,7 @@ export const VaultBuilder = ({
           {
             id: `guard_${layout.guards.length + 1}`,
             range: 2,
-            frames: [
-              { ...p, dir: directionBetween(p, nextTile) },
-              { ...nextTile, dir: directionBetween(nextTile, p) },
-            ],
+            frames,
           },
         ],
       };
@@ -380,10 +419,14 @@ export const VaultBuilder = ({
       return;
     }
     commit(check.layout);
-    if (brush === 'turnstile') {
+    if (brush === 'turnstile' || brush === 'mine') {
       setSelected(p);
       setBrush('select');
-      setMessage('Choose which way players must enter the turnstile.');
+      setMessage(
+        brush === 'mine'
+          ? 'Choose the beats that arm this mine.'
+          : 'Choose which way players must enter the turnstile.'
+      );
     }
   };
   const selectedSecurity =
@@ -591,6 +634,30 @@ export const VaultBuilder = ({
               </select>
             </label>
           )}
+          {selectedSecurity?.kind === 'mine' && (
+            <label className="text-sm">
+              Armed on{' '}
+              <select
+                className="px-inset p-2"
+                value={selectedSecurity.armedOn}
+                onChange={(event) => {
+                  const armedOn = event.target.value === '0' ? 0 : 1;
+                  commit({
+                    ...layout,
+                    security: (layout.security ?? []).map((tile) =>
+                      tile.kind === 'mine' && samePoint(tile, selectedSecurity)
+                        ? { ...tile, armedOn }
+                        : tile
+                    ),
+                  });
+                  setSelected(selected);
+                }}
+              >
+                <option value="0">Even turns</option>
+                <option value="1">Odd turns</option>
+              </select>
+            </label>
+          )}
           {laserIndex >= 0 &&
             (() => {
               const laser = layout.lasers[laserIndex]!;
@@ -703,12 +770,11 @@ export const VaultBuilder = ({
                       className="px-btn py-2 text-xs"
                       onClick={() => {
                         if (
-                          !guard.frames.some(
-                            (frame) => !samePoint(frame, guard.frames[0]!)
-                          )
+                          new Set(guard.frames.map(({ x, y }) => `${x},${y}`))
+                            .size < 3
                         ) {
                           setMessage(
-                            'Add another tile so the officer can patrol.'
+                            'Record at least three different tiles for the patrol.'
                           );
                           return;
                         }

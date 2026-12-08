@@ -2,6 +2,8 @@ import {
   createInitialPlayState,
   directionBetween,
   isAdjacentOrSame,
+  inBounds,
+  samePoint,
   stepFloor,
   type PlayState,
 } from './engine';
@@ -24,7 +26,6 @@ export const RACE_RULES = {
   HINT_PENALTY_MS: 20_000,
   MAX_HINTS_PER_DAY: 3,
   ATTEMPT_IDLE_CAP_MS: 5 * 60 * 1000,
-  MIN_LEADERBOARD_PLAYS: 5,
   MIN_PLAYS_FOR_CROWN: 5,
   MAX_ATTEMPTS_PER_DAY: 30,
   VAULT_LIFETIME_MS: 72 * 60 * 60 * 1000,
@@ -358,7 +359,8 @@ export function hazardDensity(layout: VaultLayout): number {
   for (const guard of layout.guards)
     for (const frame of guard.frames) tiles.add(`${frame.x},${frame.y}`);
   for (const tile of layout.security ?? [])
-    if (tile.kind === 'plate') tiles.add(pointKey(tile));
+    if (tile.kind === 'plate' || tile.kind === 'hole' || tile.kind === 'mine')
+      tiles.add(pointKey(tile));
   return tiles.size / 64;
 }
 
@@ -571,6 +573,7 @@ function canonicalLayout(layout: VaultLayout): string {
         ...(tile.kind === 'turnstile'
           ? { dir: transformDirection(tile.dir, orientation) }
           : {}),
+        ...(tile.kind === 'mine' ? { armedOn: tile.armedOn } : {}),
       }))
       .sort((a, b) => pointKey(a).localeCompare(pointKey(b)));
     return JSON.stringify({
@@ -687,7 +690,7 @@ function branchCells(path: Point[], random: () => number): Point[] {
   const unique = [...new Map(candidates.map((p) => [pointKey(p), p])).values()];
   const chosen: Point[] = [];
   for (const candidate of shuffle(unique, random)) {
-    if (chosen.length >= 4) break;
+    if (chosen.length >= 6) break;
     if (
       chosen.some(
         (p) => Math.abs(p.x - candidate.x) + Math.abs(p.y - candidate.y) <= 1
@@ -700,7 +703,7 @@ function branchCells(path: Point[], random: () => number): Point[] {
 }
 
 function buildCandidate(random: () => number): VaultLayout | null {
-  const target = 20 + Math.floor(random() * 5);
+  const target = 21 + Math.floor(random() * 5);
   const path = inducedPath(random, target);
   if (!path) return null;
   const diamondIndex = Math.max(
@@ -710,45 +713,67 @@ function buildCandidate(random: () => number): VaultLayout | null {
   const loot = path[Math.min(path.length - 2, diamondIndex)]!;
   const start = path[0]!;
   const exit = path[path.length - 1]!;
-  const branches = branchCells(path, random);
-  if (branches.length < 3) return null;
-  const open = new Set([...path, ...branches].map(pointKey));
-  const walls: Point[] = [];
-  for (let y = 0; y < 8; y++)
-    for (let x = 0; x < 8; x++)
-      if (!open.has(`${x},${y}`)) walls.push({ x, y });
-
   const reserved = new Set([start, loot, exit].map(pointKey));
-  const sideRooms = branches.map((tile) => ({
-    tile,
-    entrance: path.findIndex((point) => isAdjacentOrSame(point, tile)),
-  }));
+  const open = new Set(path.map(pointKey));
   const guards: GuardSpec[] = [];
-  for (const { tile, entrance } of sideRooms) {
-    const passage = path[entrance];
-    const ahead = path[entrance + 1];
+  const corners = shuffle(path.slice(3, -3), random);
+  for (const bend of corners) {
+    const i = path.indexOf(bend);
+    const before = path[i - 1]!;
+    const after = path[i + 1]!;
+    if (before.x === after.x || before.y === after.y) continue;
+    const bypass = {
+      x: before.x + after.x - bend.x,
+      y: before.y + after.y - bend.y,
+    };
+    if (!inBounds(bypass, 8) || open.has(pointKey(bypass))) continue;
     if (
-      !passage ||
-      !ahead ||
-      entrance < 3 ||
-      entrance >= path.length - 2 ||
-      reserved.has(pointKey(passage))
+      neighbors(bypass).filter((tile) => open.has(pointKey(tile))).length !== 2
     )
       continue;
+
+    const loop = [before, bend, after, bypass];
+    if (loop.some((tile) => reserved.has(pointKey(tile)))) continue;
+    open.add(pointKey(bypass));
+    for (const tile of loop) reserved.add(pointKey(tile));
+    if (random() < 0.5) loop.reverse();
     guards.push({
       id: `guard_${guards.length + 1}`,
       range: 1,
-      frames: [
-        { ...tile, dir: directionBetween(tile, passage) },
-        { ...passage, dir: directionBetween(passage, ahead) },
-        { ...tile, dir: directionBetween(passage, tile) },
-      ],
+      frames: loop.map((tile, index) => ({
+        ...tile,
+        dir: directionBetween(tile, loop[(index + 1) % loop.length]!),
+      })),
     });
-    reserved.add(pointKey(passage));
-    reserved.add(pointKey(tile));
     if (guards.length === 2) break;
   }
   if (!guards.length) return null;
+
+  // Grow side rooms from single entrances so branching is useful without
+  // creating uncontrolled shortcuts across the main route.
+  const branchEnds: Point[] = [];
+  for (const seed of branchCells(path, random)) {
+    if (
+      open.has(pointKey(seed)) ||
+      neighbors(seed).filter((tile) => open.has(pointKey(tile))).length !== 1
+    )
+      continue;
+    open.add(pointKey(seed));
+    let end = seed;
+    for (let depth = 0; depth < 2; depth++) {
+      const next = shuffle(neighbors(end), random).find(
+        (tile) =>
+          !open.has(pointKey(tile)) &&
+          neighbors(tile).filter((neighbor) => open.has(pointKey(neighbor)))
+            .length === 1
+      );
+      if (!next) break;
+      open.add(pointKey(next));
+      end = next;
+    }
+    branchEnds.push(end);
+  }
+  if (open.size < 30 || branchEnds.length < 3) return null;
 
   const choose = (points: Point[]) => {
     const point = shuffle(points, random).find(
@@ -760,22 +785,44 @@ function buildCandidate(random: () => number): VaultLayout | null {
   const shutter = choose(path.slice(diamondIndex + 1, -1));
   const turnstile = choose(path.slice(2, diamondIndex));
   const plate = choose(path.slice(2, -1));
-  const laser = choose(path.slice(2, -1));
-  if (!shutter || !turnstile || !plate || !laser) return null;
-  const period = 2 + Math.floor(random() * 3);
+  const mine = choose(path.slice(3, diamondIndex));
+  const secondMine =
+    choose(path.slice(diamondIndex + 1, -1)) ?? choose([...branchEnds]);
+  const firstLaser = choose(path.slice(2, -1));
+  const secondLaser = choose([...branchEnds]) ?? choose(path.slice(2, -1));
+  if (
+    !shutter ||
+    !turnstile ||
+    !plate ||
+    !mine ||
+    !secondMine ||
+    !firstLaser ||
+    !secondLaser
+  )
+    return null;
+
+  const closed: Point[] = [];
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      if (!open.has(`${x},${y}`)) closed.push({ x, y });
+    }
+  }
+  const holes = shuffle(
+    closed.filter((tile) => neighbors(tile).some((p) => open.has(pointKey(p)))),
+    random
+  ).slice(0, 2);
+  if (holes.length < 2) return null;
+  const walls = closed.filter(
+    (tile) => !holes.some((hole) => samePoint(tile, hole))
+  );
+  const lasers = [firstLaser, secondLaser].map((tile) => {
+    const period = 2 + Math.floor(random() * 3);
+    return { ...tile, period, onSteps: [Math.floor(random() * period)] };
+  });
   const vents: VentPair[] = [];
-  if (random() < 0.65) {
-    const rooms = sideRooms.filter(({ tile }) => !reserved.has(pointKey(tile)));
-    const first = rooms[0];
-    const second =
-      first &&
-      rooms.find(
-        (room) =>
-          room !== first &&
-          Math.abs(room.entrance - first.entrance) <= 3 &&
-          room.entrance < diamondIndex === first.entrance < diamondIndex
-      );
-    if (first && second) vents.push({ a: first.tile, b: second.tile });
+  if (random() < 0.6) {
+    const [a, b] = branchEnds.filter((tile) => !reserved.has(pointKey(tile)));
+    if (a && b) vents.push({ a, b });
   }
 
   const layout: VaultLayout = {
@@ -786,7 +833,7 @@ function buildCandidate(random: () => number): VaultLayout | null {
     bonus: null,
     walls,
     vents,
-    lasers: [{ ...laser, period, onSteps: [Math.floor(random() * period)] }],
+    lasers,
     guards,
     security: [
       { ...shutter, kind: 'shutter' },
@@ -796,33 +843,53 @@ function buildCandidate(random: () => number): VaultLayout | null {
         dir: directionBetween(path[path.indexOf(turnstile) - 1]!, turnstile),
       },
       { ...plate, kind: 'plate' },
+      { ...mine, kind: 'mine', armedOn: random() < 0.5 ? 0 : 1 },
+      { ...secondMine, kind: 'mine', armedOn: random() < 0.5 ? 0 : 1 },
+      ...holes.map((hole) => ({ ...hole, kind: 'hole' as const })),
     ],
   };
-  const parsed = parseLayout(layout, { ...VAULT_LIMITS, walls: 40 });
+  const parsed = parseLayout(layout, { ...VAULT_LIMITS, walls: 32 });
   return parsed.ok ? parsed.layout : null;
 }
 
 export function generateDailyVault(dayKey: string, salt = 0): RaceVault | null {
   const seed = hashString(`vaultline:${dayKey}:${salt}`);
   const random = mulberry32(seed);
-  for (let attempt = 0; attempt < 80; attempt++) {
+  let best: { vault: RaceVault; score: number } | undefined;
+  let verified = 0;
+  for (let attempt = 0; attempt < 120 && verified < 5; attempt++) {
     const layout = buildCandidate(random);
     if (!layout) continue;
     const metrics = analyzeVault(layout);
-    if (!metrics.solvable || !metrics.difficulty) continue;
+    if (!metrics.solvable || metrics.par === null || !metrics.difficulty)
+      continue;
     if (metrics.difficulty !== 'Hard' && metrics.difficulty !== 'Brutal')
       continue;
-    const hash = layoutHash(layout);
-    return {
+    // Compare proven routes instead of assuming that putting down more walls
+    // makes a vault harder. Waiting is required for some hazards; misleading
+    // branches and few near-PAR routes make those timing decisions matter.
+    verified++;
+    const waits = metrics.bestRoute.filter(
+      (tile, i) => i > 0 && samePoint(tile, metrics.bestRoute[i - 1]!)
+    ).length;
+    const score =
+      (metrics.difficulty === 'Brutal' ? 100 : 0) +
+      metrics.par * 4 +
+      metrics.decoyBranches * 5 +
+      waits * 3 -
+      metrics.nearOptimalSolutions * 2;
+    if (best && score <= best.score) continue;
+    const vault: RaceVault = {
       dayKey,
       caseNumber: caseNumberFor(dayKey),
       title: PRESET_VAULT_TITLES[seed % PRESET_VAULT_TITLES.length]!,
       layout,
       metrics,
-      hash,
+      hash: layoutHash(layout),
     };
+    best = { vault, score };
   }
-  return null;
+  return best?.vault ?? null;
 }
 
 function trainingLayout(): VaultLayout {

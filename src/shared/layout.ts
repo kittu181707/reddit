@@ -99,6 +99,8 @@ export function securityLabel(tile: SecurityTile, hasLoot: boolean): string {
       : 'diamond gate, opens after collecting the diamond';
   if (tile.kind === 'turnstile')
     return `turnstile, enter moving ${headings[tile.dir]}`;
+  if (tile.kind === 'hole') return 'hole, do not step here';
+  if (tile.kind === 'mine') return 'landmine, cross on a disarmed beat';
   return 'pressure plate, do not wait here';
 }
 const keyOf = (p: Point) => `${p.x},${p.y}`;
@@ -159,18 +161,15 @@ export function parseLayout(
   const security: SecurityTile[] = [];
   for (const tile of raw.security ?? []) {
     if (!gridPoint(tile) || !reserve(tile))
-      return bad(
-        'A gate, turnstile or pressure plate needs its own free tile.'
-      );
-    const { x, y, kind, dir } = tile;
+      return bad('Each security tile needs its own free square.');
+    const { x, y, kind, dir, armedOn } = tile;
     if (kind === 'turnstile' && direction(dir))
       security.push({ x, y, kind, dir });
-    else if (kind === 'shutter' || kind === 'plate')
+    else if (kind === 'mine' && (armedOn === 0 || armedOn === 1))
+      security.push({ x, y, kind, armedOn });
+    else if (kind === 'shutter' || kind === 'plate' || kind === 'hole')
       security.push({ x, y, kind });
-    else
-      return bad(
-        'Choose a gate, pressure plate or turnstile with a valid direction.'
-      );
+    else return bad('Invalid security tile or timing setting.');
   }
   const vents: VentPair[] = [];
   for (const v of raw.vents) {

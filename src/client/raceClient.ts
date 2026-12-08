@@ -9,7 +9,7 @@ import type {
   MoveAttemptResponse,
   ProfileView,
   PublishVaultResponse,
-  RaidCard,
+  RaidsResponse,
   ReportVaultResponse,
   SplashResponse,
 } from '../shared/raceApi';
@@ -18,11 +18,15 @@ import type { Point } from '../shared/types';
 
 export const isLocalPreview = import.meta.env.DEV;
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal
+): Promise<T> {
   const response = await fetch(
     `/api${path}`,
     body === undefined
-      ? undefined
+      ? { signal: signal ?? null }
       : {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -87,7 +91,12 @@ export const raceApi = {
       layout,
       solution,
     }),
-  raids: () => request<{ serverNow: number; vaults: RaidCard[] }>('/raids'),
+  raids: (username?: string, signal?: AbortSignal) =>
+    request<RaidsResponse>(
+      username ? `/raids?user=${encodeURIComponent(username)}` : '/raids',
+      undefined,
+      signal
+    ),
   report: (id: string, reason: 'unsafe' | 'unfair' | 'broken') =>
     request<ReportVaultResponse>(`/raids/${encodeURIComponent(id)}/report`, {
       reason,

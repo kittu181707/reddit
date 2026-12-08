@@ -14,7 +14,7 @@ export type PlayState = {
   route: Point[];
   inputs: Point[];
   status: 'playing' | 'caught' | 'cleared';
-  caughtBy: 'guard' | 'laser' | 'plate' | null;
+  caughtBy: 'guard' | 'laser' | 'plate' | 'hole' | 'mine' | null;
 };
 
 export type StepEvent =
@@ -86,6 +86,10 @@ function resolveVent(floor: FloorConfig, target: Point): Point {
 
 export function isLaserActive(laser: LaserSpec, turn: number): boolean {
   return laser.onSteps.includes(turn % laser.period);
+}
+
+export function isMineArmed(mine: { armedOn: 0 | 1 }, turn: number): boolean {
+  return turn % 2 === mine.armedOn;
 }
 
 export function getGuardFrame(guard: GuardSpec, turn: number) {
@@ -161,13 +165,13 @@ export function stepFloor(
   const pickedBonus =
     !state.hasBonus && floor.bonus !== null && samePoint(landed, floor.bonus);
   const hasLoot = state.hasLoot || pickedLoot;
-  const trippedPlate =
-    waited &&
-    floor.security?.some(
-      (tile) => tile.kind === 'plate' && samePoint(tile, landed)
-    );
-  const caughtBy =
-    detectHazardAt(floor, landed, turn) ?? (trippedPlate ? 'plate' : null);
+  const security = floor.security?.find((tile) => samePoint(tile, landed));
+  let tileCatch: PlayState['caughtBy'] = null;
+  if (security?.kind === 'hole') tileCatch = 'hole';
+  if (security?.kind === 'plate' && waited) tileCatch = 'plate';
+  if (security?.kind === 'mine' && !waited && isMineArmed(security, turn))
+    tileCatch = 'mine';
+  const caughtBy = tileCatch ?? detectHazardAt(floor, landed, turn);
   const status = caughtBy
     ? 'caught'
     : hasLoot && samePoint(landed, floor.exit)

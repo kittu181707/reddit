@@ -230,6 +230,42 @@ void test('security tiles cannot overlap objects or use unknown directions', () 
   );
 });
 
+void test('holes always catch; mines arm on alternating entry beats', () => {
+  const layout: VaultLayout = {
+    ...tinyLayout(),
+    security: [
+      { x: 0, y: 1, kind: 'hole' },
+      { x: 1, y: 2, kind: 'mine', armedOn: 1 },
+    ],
+  };
+  assert.equal(parseLayout(layout).ok, true);
+  assert.equal(
+    parseLayout({
+      ...layout,
+      security: [{ x: 0, y: 1, kind: 'mine', armedOn: 2 }],
+    }).ok,
+    false
+  );
+  const floor = asFloor(layout);
+  const start = createInitialPlayState(floor);
+  assert.equal(computeHazardPeriod(floor), 2);
+  assert.equal(
+    stepFloor(floor, start, { x: 0, y: 1 }).nextState.caughtBy,
+    'hole'
+  );
+  assert.equal(
+    stepFloor(floor, start, { x: 1, y: 2 }).nextState.caughtBy,
+    'mine'
+  );
+  const waited = stepFloor(floor, start, start.pos).nextState;
+  const crossed = stepFloor(floor, waited, { x: 1, y: 2 }).nextState;
+  assert.equal(crossed.status, 'playing');
+  assert.equal(
+    stepFloor(floor, crossed, crossed.pos).nextState.status,
+    'playing'
+  );
+});
+
 void test('solver rejects an open board with too many routes near PAR', () => {
   const bounds = validateVaultForPublish(emptyLayout());
   assert.equal(bounds.ok, false);

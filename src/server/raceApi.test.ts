@@ -24,7 +24,6 @@ import {
   caughtPrefix,
   createHarness,
   playRoute,
-  unlockBuilder,
   user,
   type Harness,
 } from './testing/raceHarness';
@@ -121,9 +120,11 @@ void test('caught attempts and hints count; the first clear uses the server’s 
   assert.equal(entry.penaltyMs, 30_000);
   assert.equal(await harness.memory.redis.zCard(storeKeys.dayScores(DAY)), 1);
   const board = record(clear.body.leaderboard);
-  assert.equal(board.plays, null);
-  assert.equal(board.clears, null);
-  assert.deepEqual(board.rows, []);
+  assert.equal(board.plays, 1);
+  assert.equal(board.clears, 1);
+  assert.equal(board.crowdVisible, true);
+  assert.ok(Array.isArray(board.rows) && board.rows.length === 1);
+  assert.equal(record(board.rows[0]).rank, 1);
   assert.equal(record(board.you).rank, 1);
   assert.equal(
     (await harness.call('POST', '/api/begin-attempt', { mode: 'race' })).status,
@@ -239,7 +240,7 @@ void test('three hints per day cost twenty seconds each and retries preserve the
   assert.deepEqual(extra.body, { hint: null, hintsUsed: 3, penaltyMs: 60_000 });
 });
 
-void test('training forces the marked first move, is untimed and unlocks building once', async () => {
+void test('legacy training forces the marked first move and can finish only once', async () => {
   const harness = createHarness();
   const id = await start(harness, 'training');
   const lesson = trainingVault();
@@ -268,12 +269,21 @@ void test('training forces the marked first move, is untimed and unlocks buildin
   assert.equal(record(init.body.builder).canPublishToday, true);
 });
 
-void test('publication requires unlock, a preset title, a replay and solver bounds; duplicates are rejected', async () => {
+void test('any signed-in player can build immediately; publication still needs a valid proof and unique vault', async () => {
   const harness = createHarness();
   const publish = (payload: unknown) =>
     harness.call('POST', '/api/vaults', payload);
-  assert.equal((await publish(PUBLISH)).status, 403);
-  await unlockBuilder(harness.memory.redis, user(1));
+  harness.as(null);
+  assert.equal((await publish(PUBLISH)).status, 401);
+  assert.equal(
+    record((await harness.call('GET', '/api/init')).body.builder).unlocked,
+    false
+  );
+  harness.as(user(1));
+  const init = (await harness.call('GET', '/api/init')).body;
+  assert.equal(record(init.builder).canPublishToday, true);
+  assert.equal(record(init.profile).clearedDays, 0);
+  assert.equal(init.trainingDone, false);
   assert.equal((await publish({ ...PUBLISH, title: 'free text' })).status, 400);
   assert.equal(
     (await publish({ ...PUBLISH, solution: PROOF.slice(1) })).status,
@@ -295,20 +305,63 @@ void test('publication requires unlock, a preset title, a replay and solver boun
   assert.equal((await publish(PUBLISH)).status, 201);
   assert.equal((await publish(PUBLISH)).status, 409);
   harness.as(user(2));
-  await unlockBuilder(harness.memory.redis, user(2));
   assert.equal((await publish(PUBLISH)).status, 409);
 });
 
-void test('Crew raids start with no stats, record a real clear and can be reported once per raider', async () => {
+void test('Chase lists only player vaults and searches published creators by Reddit username', async () => {
+  const harness = createHarness();
+  assert.deepEqual((await harness.call('GET', '/api/raids')).body.vaults, []);
+  const published = await harness.call('POST', '/api/vaults', PUBLISH);
+  assert.equal(published.status, 201);
+  const id = record(published.body.vault).id;
+  assert.equal(typeof id, 'string');
+  assert.ok(typeof id === 'string');
+  assert.deepEqual(
+    (await harness.call('GET', '/api/raids?user=alpha')).body.vaults,
+    []
+  );
+
+  harness.as(user(2));
+  const all = (await harness.call('GET', '/api/raids')).body.vaults;
+  assert.ok(Array.isArray(all) && all.length === 1);
+  assert.equal(record(all[0]).id, id);
+  assert.equal(record(all[0]).isCrew, false);
+  const named = await harness.call('GET', '/api/raids?user=%2Fu%2FALPHA');
+  assert.equal(named.status, 200);
+  assert.ok(Array.isArray(named.body.vaults) && named.body.vaults.length === 1);
+  assert.equal(record(named.body.vaults[0]).id, id);
+  assert.deepEqual(
+    (await harness.call('GET', '/api/raids?user=notalpha')).body.vaults,
+    []
+  );
+  assert.equal(
+    (await harness.call('GET', '/api/raids?user=alpha%20other')).status,
+    400
+  );
+
+  await start(harness, 'raid', id);
+  assert.deepEqual((await harness.call('GET', '/api/raids')).body.vaults, []);
+  const resumable = (await harness.call('GET', '/api/raids?user=ALPHA')).body
+    .vaults;
+  assert.ok(Array.isArray(resumable) && resumable.length === 1);
+  assert.equal(record(resumable[0]).canResume, true);
+  await harness.memory.redis.set(storeKeys.raidCreator('alpha'), 'null');
+  assert.deepEqual(
+    (await harness.call('GET', '/api/raids?user=alpha')).body.vaults,
+    resumable
+  );
+  await harness.memory.redis.set(storeKeys.raidHidden(id), '1');
+  assert.deepEqual(
+    (await harness.call('GET', '/api/raids?user=alpha')).body.vaults,
+    []
+  );
+});
+
+void test('legacy Crew raids stay playable by ID without appearing in Chase', async () => {
   const harness = createHarness();
   const queue = (await harness.call('GET', '/api/raids')).body.vaults;
-  assert.ok(Array.isArray(queue));
-  assert.equal(queue.length, 3);
-  assert.equal(new Set(queue.map((item) => record(item).difficulty)).size, 3);
-  const first = record(queue[0]);
-  assert.equal(first.isCrew, true);
-  assert.equal(first.plays, 0);
-  const crew = typeof first.id === 'string' ? crewVault(first.id) : null;
+  assert.deepEqual(queue, []);
+  const crew = crewVault(crewVaults()[0]!.id);
   assert.ok(crew);
   const id = await start(harness, 'raid', crew.id);
   harness.advance(9_000);
@@ -371,7 +424,6 @@ void test('all ten Crew blueprints pass the player builder limits and replay the
 
 void test('raid queue favors unseen player vaults; unique players earn a crown and results archive at 72h', async () => {
   const owner = createHarness();
-  await unlockBuilder(owner.memory.redis, user(1));
   const stamp = owner.now();
   const saved = await owner.call('POST', '/api/draft', {
     title: PUBLISH.title,
@@ -466,7 +518,7 @@ void test('raid queue favors unseen player vaults; unique players earn a crown a
   );
 });
 
-void test('concurrent finishers open standings at five plays and receive a true rank outside the top ten', async () => {
+void test('the leaderboard opens on the first verified escape and ranks concurrent finishers', async () => {
   const harness = createHarness();
   const route = vaultForDay(DAY).metrics.bestInputs;
   const racers = Array.from({ length: 11 }, (_, index) => {
@@ -480,14 +532,22 @@ void test('concurrent finishers open standings at five plays and receive a true 
     await playRoute(racer, id, route);
     assert.equal((await finish(racer, id)).body.result, 'cleared');
   }
-  await Promise.all(racers.slice(0, 4).map(race));
   const before = record(
     (await racers[0]!.call('GET', '/api/leaderboard')).body.leaderboard
   );
   assert.equal(before.plays, null);
   assert.deepEqual(before.rows, []);
+  await race(racers[0]!, 0);
+  const first = record(
+    (await racers[1]!.call('GET', '/api/leaderboard')).body.leaderboard
+  );
+  assert.equal(first.plays, 1);
+  assert.equal(first.clears, 1);
+  assert.equal(first.crowdVisible, true);
+  assert.ok(Array.isArray(first.rows) && first.rows.length === 1);
+  assert.equal(record(first.rows[0]).isYou, false);
   await Promise.all(
-    racers.slice(4).map((racer, index) => race(racer, index + 4))
+    racers.slice(1).map((racer, index) => race(racer, index + 1))
   );
   const board = record(
     (await racers[10]!.call('GET', '/api/leaderboard')).body.leaderboard
