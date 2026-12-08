@@ -1,8 +1,7 @@
 import {
   createInitialPlayState,
-  detectHazardAt,
+  directionBetween,
   isAdjacentOrSame,
-  samePoint,
   stepFloor,
   type PlayState,
 } from './engine';
@@ -16,7 +15,7 @@ import {
   validateSolution,
   type VaultLayout,
 } from './layout';
-import type { Direction, GuardSpec, Point } from './types';
+import type { Direction, GuardSpec, Point, VentPair } from './types';
 
 export type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Brutal';
 
@@ -358,6 +357,8 @@ export function hazardDensity(layout: VaultLayout): number {
   for (const laser of layout.lasers) tiles.add(`${laser.x},${laser.y}`);
   for (const guard of layout.guards)
     for (const frame of guard.frames) tiles.add(`${frame.x},${frame.y}`);
+  for (const tile of layout.security ?? [])
+    if (tile.kind === 'plate') tiles.add(pointKey(tile));
   return tiles.size / 64;
 }
 
@@ -563,6 +564,15 @@ function canonicalLayout(layout: VaultLayout): string {
         })
       )
       .sort();
+    const security = (layout.security ?? [])
+      .map((tile) => ({
+        ...p(tile),
+        kind: tile.kind,
+        ...(tile.kind === 'turnstile'
+          ? { dir: transformDirection(tile.dir, orientation) }
+          : {}),
+      }))
+      .sort((a, b) => pointKey(a).localeCompare(pointKey(b)));
     return JSON.stringify({
       start: p(layout.start),
       loot: p(layout.loot),
@@ -572,6 +582,7 @@ function canonicalLayout(layout: VaultLayout): string {
       vents,
       lasers,
       guards,
+      ...(security.length ? { security } : {}),
     });
   });
   orientations.sort();
@@ -689,7 +700,7 @@ function branchCells(path: Point[], random: () => number): Point[] {
 }
 
 function buildCandidate(random: () => number): VaultLayout | null {
-  const target = 16 + Math.floor(random() * 7);
+  const target = 20 + Math.floor(random() * 5);
   const path = inducedPath(random, target);
   if (!path) return null;
   const diamondIndex = Math.max(
@@ -707,39 +718,65 @@ function buildCandidate(random: () => number): VaultLayout | null {
     for (let x = 0; x < 8; x++)
       if (!open.has(`${x},${y}`)) walls.push({ x, y });
 
-  const safeRoute = path.filter(
-    (p) => !samePoint(p, start) && !samePoint(p, loot) && !samePoint(p, exit)
-  );
-  const lasers = [];
-  if (safeRoute.length > 3 && random() < 0.8) {
-    const laserPoint = safeRoute[Math.floor(random() * safeRoute.length)]!;
-    const period = 2 + Math.floor(random() * 3);
-    lasers.push({
-      x: laserPoint.x,
-      y: laserPoint.y,
-      period,
-      onSteps: [Math.floor(random() * period)],
-    });
-  }
+  const reserved = new Set([start, loot, exit].map(pointKey));
+  const sideRooms = branches.map((tile) => ({
+    tile,
+    entrance: path.findIndex((point) => isAdjacentOrSame(point, tile)),
+  }));
   const guards: GuardSpec[] = [];
-  for (const branch of branches.slice(0, 3)) {
-    if (random() < 0.45) continue;
-    const dirs: Direction[] = ['N', 'E', 'S', 'W', 'N', 'E'];
+  for (const { tile, entrance } of sideRooms) {
+    const passage = path[entrance];
+    const ahead = path[entrance + 1];
+    if (
+      !passage ||
+      !ahead ||
+      entrance < 3 ||
+      entrance >= path.length - 2 ||
+      reserved.has(pointKey(passage))
+    )
+      continue;
     guards.push({
       id: `guard_${guards.length + 1}`,
-      range: random() < 0.65 ? 1 : 2,
-      frames: dirs.map((dir) => ({ ...branch, dir })),
-    });
-  }
-  if (guards.length === 0 && branches[0])
-    guards.push({
-      id: 'guard_1',
       range: 1,
-      frames: (['W', 'N', 'E', 'S'] as Direction[]).map((dir) => ({
-        ...branches[0]!,
-        dir,
-      })),
+      frames: [
+        { ...tile, dir: directionBetween(tile, passage) },
+        { ...passage, dir: directionBetween(passage, ahead) },
+        { ...tile, dir: directionBetween(passage, tile) },
+      ],
     });
+    reserved.add(pointKey(passage));
+    reserved.add(pointKey(tile));
+    if (guards.length === 2) break;
+  }
+  if (!guards.length) return null;
+
+  const choose = (points: Point[]) => {
+    const point = shuffle(points, random).find(
+      (item) => !reserved.has(pointKey(item))
+    );
+    if (point) reserved.add(pointKey(point));
+    return point;
+  };
+  const shutter = choose(path.slice(diamondIndex + 1, -1));
+  const turnstile = choose(path.slice(2, diamondIndex));
+  const plate = choose(path.slice(2, -1));
+  const laser = choose(path.slice(2, -1));
+  if (!shutter || !turnstile || !plate || !laser) return null;
+  const period = 2 + Math.floor(random() * 3);
+  const vents: VentPair[] = [];
+  if (random() < 0.65) {
+    const rooms = sideRooms.filter(({ tile }) => !reserved.has(pointKey(tile)));
+    const first = rooms[0];
+    const second =
+      first &&
+      rooms.find(
+        (room) =>
+          room !== first &&
+          Math.abs(room.entrance - first.entrance) <= 3 &&
+          room.entrance < diamondIndex === first.entrance < diamondIndex
+      );
+    if (first && second) vents.push({ a: first.tile, b: second.tile });
+  }
 
   const layout: VaultLayout = {
     size: 8,
@@ -748,15 +785,21 @@ function buildCandidate(random: () => number): VaultLayout | null {
     exit: { ...exit },
     bonus: null,
     walls,
-    vents: [],
-    lasers,
+    vents,
+    lasers: [{ ...laser, period, onSteps: [Math.floor(random() * period)] }],
     guards,
+    security: [
+      { ...shutter, kind: 'shutter' },
+      {
+        ...turnstile,
+        kind: 'turnstile',
+        dir: directionBetween(path[path.indexOf(turnstile) - 1]!, turnstile),
+      },
+      { ...plate, kind: 'plate' },
+    ],
   };
   const parsed = parseLayout(layout, { ...VAULT_LIMITS, walls: 40 });
-  if (!parsed.ok) return null;
-  if (detectHazardAt(asFloor(parsed.layout), parsed.layout.start, 0))
-    return null;
-  return parsed.layout;
+  return parsed.ok ? parsed.layout : null;
 }
 
 export function generateDailyVault(dayKey: string, salt = 0): RaceVault | null {
@@ -799,14 +842,19 @@ function trainingLayout(): VaultLayout {
       { x: 1, y: 1 },
     ],
     lasers: [{ x: 5, y: 5, period: 2, onSteps: [0] }],
+    security: [
+      { x: 7, y: 2, kind: 'shutter' },
+      { x: 3, y: 6, kind: 'turnstile', dir: 'N' },
+      { x: 6, y: 4, kind: 'plate' },
+    ],
     guards: [
       {
         id: 'guard_1',
         range: 1,
         frames: [
           { x: 6, y: 6, dir: 'W' },
-          { x: 6, y: 6, dir: 'N' },
-          { x: 6, y: 6, dir: 'E' },
+          { x: 7, y: 6, dir: 'N' },
+          { x: 7, y: 6, dir: 'S' },
           { x: 6, y: 6, dir: 'S' },
         ],
       },

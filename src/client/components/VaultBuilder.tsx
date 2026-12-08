@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   asFloor,
   emptyLayout,
   parseLayout,
   PRESET_VAULT_TITLES,
+  securityLabel,
   VAULT_LIMITS,
   type VaultLayout,
 } from '../../shared/layout';
 import {
   createInitialPlayState,
+  directionBetween,
+  DIR_DELTA,
+  inBounds,
   samePoint,
   stepFloor,
   type PlayState,
@@ -17,6 +21,7 @@ import { validateVaultForPublish } from '../../shared/race';
 import type { BuilderDraft } from '../../shared/raceApi';
 import type { Direction, GuardFrame, Point } from '../../shared/types';
 import { sound } from '../audio';
+import { MissionBriefing } from './MissionBriefing';
 import { VaultBoard } from './VaultBoard';
 
 type Brush =
@@ -28,6 +33,9 @@ type Brush =
   | 'vent'
   | 'laser'
   | 'guard'
+  | 'shutter'
+  | 'turnstile'
+  | 'plate'
   | 'ruby'
   | 'erase';
 type Props = {
@@ -50,7 +58,10 @@ const toolbar: Array<[Brush, string]> = [
   ['exit', 'Exit'],
   ['vent', 'Vent'],
   ['laser', 'Laser'],
-  ['guard', 'Guard'],
+  ['guard', 'Patrol'],
+  ['shutter', 'Gate'],
+  ['turnstile', 'Turnstile'],
+  ['plate', 'Plate'],
   ['ruby', 'Ruby'],
   ['erase', 'Erase'],
 ];
@@ -74,6 +85,21 @@ function templateLayout(name: string): VaultLayout {
         )
       ),
       lasers: [{ x: 4, y: 2, period: 3, onSteps: [1] }],
+      security: [
+        { x: 5, y: 4, kind: 'shutter' },
+        { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
+        { x: 3, y: 2, kind: 'plate' },
+      ],
+      guards: [
+        {
+          id: 'guard_1',
+          range: 1,
+          frames: [
+            { x: 6, y: 7, dir: 'E' },
+            { x: 7, y: 7, dir: 'W' },
+          ],
+        },
+      ],
     };
   }
   return layout;
@@ -97,6 +123,7 @@ export const VaultBuilder = ({
   const [ventStart, setVentStart] = useState<Point | null>(null);
   const [patrol, setPatrol] = useState<number | null>(null);
   const [testState, setTestState] = useState<PlayState | null>(null);
+  const [briefing, setBriefing] = useState(false);
   const [proof, setProof] = useState<Point[] | null>(null);
   const [message, setMessage] = useState(
     'Choose an object, then tap a free tile.'
@@ -133,8 +160,7 @@ export const VaultBuilder = ({
     clearSelection();
     setMessage('Layout changed. Prove the new escape before publishing.');
   };
-  const free = (p: Point, ignore?: Point) => {
-    if (ignore && samePoint(ignore, p)) return true;
+  const free = (p: Point) => {
     return ![
       layout.start,
       layout.loot,
@@ -142,6 +168,7 @@ export const VaultBuilder = ({
       ...(layout.bonus ? [layout.bonus] : []),
       ...layout.walls,
       ...layout.lasers,
+      ...(layout.security ?? []),
       ...layout.vents.flatMap((v) => [v.a, v.b]),
       ...layout.guards.flatMap((g) => g.frames),
     ].some((q) => samePoint(q, p));
@@ -168,35 +195,6 @@ export const VaultBuilder = ({
     },
     [testState, layout]
   );
-  useEffect(() => {
-    if (!testState) return;
-    const key = (event: KeyboardEvent) => {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement
-      )
-        return;
-      const delta =
-        event.key === 'ArrowUp' || event.key === 'w'
-          ? { x: 0, y: -1 }
-          : event.key === 'ArrowDown' || event.key === 's'
-            ? { x: 0, y: 1 }
-            : event.key === 'ArrowLeft' || event.key === 'a'
-              ? { x: -1, y: 0 }
-              : event.key === 'ArrowRight' || event.key === 'd'
-                ? { x: 1, y: 0 }
-                : event.key === ' '
-                  ? { x: 0, y: 0 }
-                  : null;
-      if (delta) {
-        event.preventDefault();
-        act({ x: testState.pos.x + delta.x, y: testState.pos.y + delta.y });
-      }
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [testState, act]);
-
   const tap = (p: Point) => {
     if (busy) return;
     if (testState) {
@@ -250,12 +248,15 @@ export const VaultBuilder = ({
           lasers: layout.lasers.map((l) =>
             samePoint(l, from) ? { ...l, ...p } : l
           ),
+          security: (layout.security ?? []).map((tile) =>
+            samePoint(tile, from) ? { ...tile, ...p } : tile
+          ),
           vents: layout.vents.map((v) => ({
             a: samePoint(v.a, from) ? p : v.a,
             b: samePoint(v.b, from) ? p : v.b,
           })),
           guards: layout.guards.map((g) =>
-            samePoint(g.frames[0]!, from)
+            g.frames.some((frame) => samePoint(frame, from))
               ? {
                   ...g,
                   frames: g.frames.map((f) => ({ ...shift(f), dir: f.dir })),
@@ -289,6 +290,7 @@ export const VaultBuilder = ({
         bonus: layout.bonus && samePoint(layout.bonus, p) ? null : layout.bonus,
         walls: layout.walls.filter((w) => !samePoint(w, p)),
         lasers: layout.lasers.filter((l) => !samePoint(l, p)),
+        security: (layout.security ?? []).filter((tile) => !samePoint(tile, p)),
         vents: layout.vents.filter(
           (v) => !samePoint(v.a, p) && !samePoint(v.b, p)
         ),
@@ -333,7 +335,30 @@ export const VaultBuilder = ({
         ...layout,
         lasers: [...layout.lasers, { ...p, period: 2, onSteps: [0] }],
       };
-    if (brush === 'guard')
+    if (brush === 'plate' || brush === 'shutter')
+      next = {
+        ...layout,
+        security: [...(layout.security ?? []), { ...p, kind: brush }],
+      };
+    if (brush === 'turnstile')
+      next = {
+        ...layout,
+        security: [
+          ...(layout.security ?? []),
+          { ...p, kind: 'turnstile', dir: 'E' },
+        ],
+      };
+    if (brush === 'guard') {
+      const nextTile = directions
+        .map((dir) => ({
+          x: p.x + DIR_DELTA[dir].x,
+          y: p.y + DIR_DELTA[dir].y,
+        }))
+        .find((tile) => inBounds(tile, layout.size) && free(tile));
+      if (!nextTile) {
+        setMessage('A patrol needs two adjacent free tiles.');
+        return;
+      }
       next = {
         ...layout,
         guards: [
@@ -341,17 +366,28 @@ export const VaultBuilder = ({
           {
             id: `guard_${layout.guards.length + 1}`,
             range: 2,
-            frames: directions.map((dir) => ({ ...p, dir })),
+            frames: [
+              { ...p, dir: directionBetween(p, nextTile) },
+              { ...nextTile, dir: directionBetween(nextTile, p) },
+            ],
           },
         ],
       };
+    }
     const check = parseLayout(next);
     if (!check.ok) {
       setMessage(check.message);
       return;
     }
     commit(check.layout);
+    if (brush === 'turnstile') {
+      setSelected(p);
+      setBrush('select');
+      setMessage('Choose which way players must enter the turnstile.');
+    }
   };
+  const selectedSecurity =
+    selected && layout.security?.find((item) => samePoint(item, selected));
   const laserIndex = selected
     ? layout.lasers.findIndex((l) => samePoint(l, selected))
     : -1;
@@ -472,6 +508,10 @@ export const VaultBuilder = ({
             <span>Vents {layout.vents.length}/3</span>
             <span>Guards {layout.guards.length}/4</span>
             <span>Hazards {layout.lasers.length + layout.guards.length}/8</span>
+            <span>
+              Security tiles {layout.security?.length ?? 0}/
+              {VAULT_LIMITS.security}
+            </span>
           </div>
         </>
       )}
@@ -491,7 +531,7 @@ export const VaultBuilder = ({
         status={testState?.status ?? 'playing'}
         caughtBy={testState?.caughtBy}
         editorMode={!testState}
-        interactive={!busy}
+        interactive={!busy && !briefing}
         selectedSlot={selected ?? ventStart}
         highlightSlots={
           selected ? [selected] : ventStart ? [ventStart] : undefined
@@ -517,6 +557,40 @@ export const VaultBuilder = ({
               Move object
             </button>
           </div>
+          {selectedSecurity && (
+            <p className="text-sm text-[#c7d0de]">
+              {securityLabel(selectedSecurity, false)}
+            </p>
+          )}
+          {selectedSecurity?.kind === 'turnstile' && (
+            <label className="text-sm">
+              Entry direction{' '}
+              <select
+                className="px-inset p-2"
+                value={selectedSecurity.dir}
+                onChange={(event) => {
+                  const dir = directions.find(
+                    (step) => step === event.target.value
+                  );
+                  if (!dir) return;
+                  commit({
+                    ...layout,
+                    security: (layout.security ?? []).map((tile) =>
+                      samePoint(tile, selectedSecurity) &&
+                      tile.kind === 'turnstile'
+                        ? { ...tile, dir }
+                        : tile
+                    ),
+                  });
+                  setSelected(selected);
+                }}
+              >
+                {directions.map((dir) => (
+                  <option key={dir}>{dir}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {laserIndex >= 0 &&
             (() => {
               const laser = layout.lasers[laserIndex]!;
@@ -594,21 +668,6 @@ export const VaultBuilder = ({
                     >
                       Record patrol
                     </button>
-                    <button
-                      type="button"
-                      className="px-btn px-2 py-2 text-xs"
-                      onClick={() =>
-                        updateGuard(
-                          directions.map((dir) => ({
-                            ...guard.frames[0]!,
-                            dir,
-                          })),
-                          guard.range
-                        )
-                      }
-                    >
-                      Spin in place
-                    </button>
                   </div>
                   <div className="grid grid-cols-4 gap-1">
                     {guard.frames.map((frame, i) => (
@@ -643,12 +702,24 @@ export const VaultBuilder = ({
                       type="button"
                       className="px-btn py-2 text-xs"
                       onClick={() => {
+                        if (
+                          !guard.frames.some(
+                            (frame) => !samePoint(frame, guard.frames[0]!)
+                          )
+                        ) {
+                          setMessage(
+                            'Add another tile so the officer can patrol.'
+                          );
+                          return;
+                        }
+                        if (!parseLayout(layout).ok) {
+                          setMessage(
+                            'Patrol must loop back beside its first tile.'
+                          );
+                          return;
+                        }
                         setPatrol(null);
-                        setMessage(
-                          parseLayout(layout).ok
-                            ? 'Patrol saved.'
-                            : 'Patrol must loop back beside its first tile.'
-                        );
+                        setMessage('Patrol saved.');
                       }}
                     >
                       Finish patrol
@@ -728,12 +799,7 @@ export const VaultBuilder = ({
           type="button"
           disabled={!parsed.ok || busy || patrol !== null || !!ventStart}
           className="px-btn px-btn--teal min-w-28 flex-1 px-2 py-2 text-xs"
-          onClick={() => {
-            setTestState(createInitialPlayState(floor));
-            setMessage(
-              'Play your solution: take the diamond, then reach Exit. Tap yourself to wait.'
-            );
-          }}
+          onClick={() => setBriefing(true)}
         >
           {testState
             ? 'Retry playtest'
@@ -786,6 +852,19 @@ export const VaultBuilder = ({
             ? 'Publishing freezes the layout for 72 hours of raids. Your solution stays private.'
             : 'A manual escape is required. Editing invalidates the recorded proof.'}
       </p>
+      {briefing && (
+        <MissionBriefing
+          action="Start playtest"
+          onCancel={() => setBriefing(false)}
+          onStart={() => {
+            setBriefing(false);
+            setTestState(createInitialPlayState(floor));
+            setMessage(
+              'Play your solution: collect the diamond and reach the exit.'
+            );
+          }}
+        />
+      )}
     </section>
   );
 };

@@ -779,7 +779,14 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       reverse: true,
     });
     const vault = latest ? await readRaidVault(latest.member) : null;
-    return vault ? raidCard(vault, viewer, now) : null;
+    if (!vault) return null;
+    const card = await raidCard(vault, viewer, now);
+    if (!card) return null;
+    const attempt = await openAttempt(
+      await readStored<string>(deps.redis, k.raidOpen(vault.id, viewer.id)),
+      viewer
+    );
+    return { ...card, canResume: attempt?.status === 'active' };
   }
 
   async function raidVaultById(
@@ -1070,7 +1077,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       return c.json<BeginAttemptResponse>({
         serverNow: deps.now(),
         attempt: publicAttempt(attempt),
-        vault: view,
+        vault: { ...view, layout: attempt.vaultLayout },
         entry: null,
       });
     }

@@ -14,7 +14,7 @@ export type PlayState = {
   route: Point[];
   inputs: Point[];
   status: 'playing' | 'caught' | 'cleared';
-  caughtBy: 'guard' | 'laser' | null;
+  caughtBy: 'guard' | 'laser' | 'plate' | null;
 };
 
 export type StepEvent =
@@ -29,6 +29,12 @@ export const DIR_DELTA: Record<Direction, Point> = {
 
 export function samePoint(a: Point, b: Point): boolean {
   return a.x === b.x && a.y === b.y;
+}
+
+export function directionBetween(from: Point, to: Point): Direction {
+  if (to.x > from.x) return 'E';
+  if (to.x < from.x) return 'W';
+  return to.y > from.y ? 'S' : 'N';
 }
 
 export function inBounds(p: Point, size: number): boolean {
@@ -53,13 +59,21 @@ export function isAdjacentOrSame(a: Point, b: Point): boolean {
 export function canStep(
   floor: FloorConfig,
   from: Point,
-  target: Point
+  target: Point,
+  hasLoot: boolean
 ): boolean {
-  return (
-    inBounds(target, floor.size) &&
-    isAdjacentOrSame(from, target) &&
-    !isWall(floor, target)
-  );
+  if (
+    !inBounds(target, floor.size) ||
+    !isAdjacentOrSame(from, target) ||
+    isWall(floor, target)
+  )
+    return false;
+  if (samePoint(from, target)) return true;
+  const tile = floor.security?.find((item) => samePoint(item, target));
+  if (tile?.kind === 'shutter') return hasLoot;
+  if (tile?.kind === 'turnstile')
+    return directionBetween(from, target) === tile.dir;
+  return true;
 }
 
 function resolveVent(floor: FloorConfig, target: Point): Point {
@@ -134,7 +148,10 @@ export function stepFloor(
   state: PlayState,
   target: Point
 ): { nextState: PlayState; event: StepEvent } {
-  if (state.status !== 'playing' || !canStep(floor, state.pos, target))
+  if (
+    state.status !== 'playing' ||
+    !canStep(floor, state.pos, target, state.hasLoot)
+  )
     return { nextState: state, event: 'wait' };
 
   const waited = samePoint(state.pos, target);
@@ -144,7 +161,13 @@ export function stepFloor(
   const pickedBonus =
     !state.hasBonus && floor.bonus !== null && samePoint(landed, floor.bonus);
   const hasLoot = state.hasLoot || pickedLoot;
-  const caughtBy = detectHazardAt(floor, landed, turn);
+  const trippedPlate =
+    waited &&
+    floor.security?.some(
+      (tile) => tile.kind === 'plate' && samePoint(tile, landed)
+    );
+  const caughtBy =
+    detectHazardAt(floor, landed, turn) ?? (trippedPlate ? 'plate' : null);
   const status = caughtBy
     ? 'caught'
     : hasLoot && samePoint(landed, floor.exit)

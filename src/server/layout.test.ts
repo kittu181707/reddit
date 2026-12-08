@@ -14,6 +14,7 @@ import {
   validateVaultForPublish,
 } from '../shared/race';
 import { computeHazardPeriod } from '../shared/solver';
+import type { Direction } from '../shared/types';
 
 function tinyLayout(): VaultLayout {
   return {
@@ -29,6 +30,8 @@ function horizontalMirror(layout: VaultLayout): VaultLayout {
     x: 7 - p.x,
     y: p.y,
   });
+  const mirrorDirection = (dir: Direction): Direction =>
+    dir === 'E' ? 'W' : dir === 'W' ? 'E' : dir;
   return {
     ...layout,
     start: point(layout.start),
@@ -48,9 +51,18 @@ function horizontalMirror(layout: VaultLayout): VaultLayout {
       frames: g.frames.map((f) => ({
         x: 7 - f.x,
         y: f.y,
-        dir: f.dir === 'E' ? 'W' : f.dir === 'W' ? 'E' : f.dir,
+        dir: mirrorDirection(f.dir),
       })),
     })),
+    ...(layout.security
+      ? {
+          security: layout.security.map((tile) =>
+            tile.kind === 'turnstile'
+              ? { ...tile, ...point(tile), dir: mirrorDirection(tile.dir) }
+              : { ...tile, ...point(tile) }
+          ),
+        }
+      : {}),
   };
 }
 
@@ -161,6 +173,61 @@ void test('vent travel moves the thief to the paired grate', () => {
   assert.equal(result.event, 'vent');
   assert.deepEqual(result.nextState.pos, { x: 6, y: 6 });
   assert.equal(result.nextState.hasLoot, false);
+});
+
+void test('gates require the diamond, turnstiles constrain entry and plates punish waiting', () => {
+  const layout: VaultLayout = {
+    ...tinyLayout(),
+    security: [
+      { x: 1, y: 2, kind: 'shutter' },
+      { x: 2, y: 2, kind: 'turnstile', dir: 'E' },
+      { x: 3, y: 2, kind: 'plate' },
+    ],
+  };
+  assert.equal(parseLayout(layout).ok, true);
+  const floor = asFloor(layout);
+  const start = createInitialPlayState(floor);
+  assert.equal(stepFloor(floor, start, { x: 1, y: 2 }).nextState.turn, 0);
+  const looted = stepFloor(floor, start, layout.loot).nextState;
+  assert.equal(
+    stepFloor(floor, looted, { x: 2, y: 2 }).nextState.turn,
+    looted.turn
+  );
+  const towardGate = stepFloor(floor, looted, layout.start).nextState;
+  const throughGate = stepFloor(floor, towardGate, { x: 1, y: 2 }).nextState;
+  assert.deepEqual(throughGate.pos, { x: 1, y: 2 });
+  const throughTurnstile = stepFloor(floor, throughGate, {
+    x: 2,
+    y: 2,
+  }).nextState;
+  assert.deepEqual(throughTurnstile.pos, { x: 2, y: 2 });
+  const onPlate = stepFloor(floor, throughTurnstile, { x: 3, y: 2 }).nextState;
+  assert.equal(onPlate.status, 'playing');
+  assert.equal(
+    stepFloor(floor, onPlate, onPlate.pos).nextState.caughtBy,
+    'plate'
+  );
+  assert.equal(
+    stepFloor(floor, onPlate, { x: 4, y: 2 }).nextState.status,
+    'playing'
+  );
+});
+
+void test('security tiles cannot overlap objects or use unknown directions', () => {
+  const layout = tinyLayout();
+  assert.equal(parseLayout(layout).ok, true);
+  assert.equal(
+    parseLayout({ ...layout, security: [{ ...layout.loot, kind: 'plate' }] })
+      .ok,
+    false
+  );
+  assert.equal(
+    parseLayout({
+      ...layout,
+      security: [{ x: 4, y: 4, kind: 'turnstile', dir: 'NE' }],
+    }).ok,
+    false
+  );
 });
 
 void test('solver rejects an open board with too many routes near PAR', () => {

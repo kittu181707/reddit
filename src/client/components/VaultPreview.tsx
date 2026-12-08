@@ -1,5 +1,6 @@
 import type { VaultLayout } from '../../shared/layout';
 import { HeistCharacter } from './PixelSprites';
+import { SecurityTileArt } from './SecurityTileArt';
 
 function VaultPreview({ layout }: { layout: VaultLayout }) {
   const cell = 20;
@@ -23,10 +24,20 @@ function VaultPreview({ layout }: { layout: VaultLayout }) {
             y={y * cell + 1}
             width={cell - 2}
             height={cell - 2}
-            fill={wall(x, y) ? '#415269' : '#172436'}
+            fill={wall(x, y) ? '#583249' : '#2d303d'}
           />
         );
       })}
+      {(layout.security ?? []).map((tile) => (
+        <SecurityTileArt
+          key={`${tile.x},${tile.y}`}
+          tile={tile}
+          x={tile.x * cell + cell / 2}
+          y={tile.y * cell + cell / 2}
+          size={cell}
+          hasLoot={false}
+        />
+      ))}
       {layout.lasers.map((laser, i) => (
         <path
           key={`l-${i}`}

@@ -1,4 +1,10 @@
-import { createInitialPlayState, DIR_DELTA, stepFloor } from './engine';
+import {
+  createInitialPlayState,
+  directionBetween,
+  DIR_DELTA,
+  samePoint,
+  stepFloor,
+} from './engine';
 import {
   asFloor,
   emptyLayout,
@@ -9,7 +15,7 @@ import {
 import type { VaultLayout } from './layout';
 import { layoutHash, validateVaultForPublish, type Difficulty } from './race';
 import type { PublicUser } from './raceApi';
-import type { Direction, Point } from './types';
+import type { Direction, Point, SecurityTile } from './types';
 
 export type CrewVault = {
   id: string;
@@ -167,9 +173,68 @@ const blueprints = [
   },
 ];
 
-function parseBlueprint(rows: string[]): VaultLayout {
+// The updated rooms keep each authored escape valid. Revision IDs keep times
+// for the older rooms and for the new patrol layouts on separate boards.
+const securityUpgrades: SecurityTile[][] = [
+  [
+    { x: 3, y: 4, kind: 'shutter' },
+    { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
+    { x: 5, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 5, y: 4, kind: 'shutter' },
+    { x: 4, y: 0, kind: 'turnstile', dir: 'E' },
+    { x: 6, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 6, y: 4, kind: 'shutter' },
+    { x: 4, y: 0, kind: 'turnstile', dir: 'W' },
+    { x: 0, y: 4, kind: 'plate' },
+  ],
+  [
+    { x: 6, y: 4, kind: 'shutter' },
+    { x: 2, y: 0, kind: 'turnstile', dir: 'W' },
+    { x: 1, y: 4, kind: 'plate' },
+  ],
+  [
+    { x: 4, y: 0, kind: 'shutter' },
+    { x: 0, y: 5, kind: 'turnstile', dir: 'N' },
+    { x: 6, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 7, y: 0, kind: 'shutter' },
+    { x: 7, y: 5, kind: 'turnstile', dir: 'N' },
+    { x: 0, y: 3, kind: 'plate' },
+  ],
+  [
+    { x: 2, y: 5, kind: 'shutter' },
+    { x: 5, y: 0, kind: 'turnstile', dir: 'E' },
+    { x: 3, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 7, y: 1, kind: 'shutter' },
+    { x: 1, y: 6, kind: 'turnstile', dir: 'W' },
+    { x: 2, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 6, y: 4, kind: 'shutter' },
+    { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
+    { x: 3, y: 2, kind: 'plate' },
+  ],
+  [
+    { x: 7, y: 5, kind: 'shutter' },
+    { x: 4, y: 0, kind: 'turnstile', dir: 'W' },
+    { x: 0, y: 3, kind: 'plate' },
+  ],
+];
+
+function parseBlueprint(
+  rows: string[],
+  security?: SecurityTile[]
+): VaultLayout {
   const draft = emptyLayout();
   const vent: Point[] = [];
+  const patrolTiles: Point[] = [];
   for (const [y, row] of rows.entries()) {
     for (const [x, tile] of [...row].entries()) {
       const point = { x, y };
@@ -184,17 +249,33 @@ function parseBlueprint(rows: string[]): VaultLayout {
         draft.lasers.push({ ...point, period: 2, onSteps: [0] });
       if (tile === 'G' || tile === 'g') {
         const directions: Direction[] = tile === 'G' ? ['S', 'N', 'W'] : ['E'];
+        const next =
+          tile === 'G'
+            ? { x, y: y + 1 }
+            : { x: x + (x === 3 && y === 3 ? -1 : 1), y };
+        if (security) patrolTiles.push(next);
         draft.guards.push({
           id: `guard_${draft.guards.length + 1}`,
           range: 1,
-          frames: directions.map((dir) => ({ ...point, dir })),
+          frames: security
+            ? [
+                { ...point, dir: directionBetween(point, next) },
+                { ...next, dir: directionBetween(next, point) },
+              ]
+            : directions.map((dir) => ({ ...point, dir })),
         });
       }
     }
   }
   const [a, b] = vent;
   if (a && b) draft.vents.push({ a, b });
-  const parsed = parseLayout(draft);
+  const parsed = parseLayout({
+    ...draft,
+    security,
+    walls: draft.walls.filter(
+      (wall) => !patrolTiles.some((tile) => samePoint(wall, tile))
+    ),
+  });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.layout;
 }
@@ -213,13 +294,17 @@ function recordedInputs(layout: VaultLayout, escape: string): Point[] {
   });
 }
 
-let cached: CrewVault[] | null = null;
+const cached = new Map<boolean, CrewVault[]>();
 
-export function crewVaults(): CrewVault[] {
-  if (cached) return cached;
-  cached = blueprints.map(({ rows, escape }, index) => {
-    const id = `crew_${String(index + 1).padStart(2, '0')}`;
-    const layout = parseBlueprint(rows);
+function loadCrewVaults(revised: boolean): CrewVault[] {
+  const existing = cached.get(revised);
+  if (existing) return existing;
+  const vaults = blueprints.map(({ rows, escape }, index) => {
+    const id = `crew_${String(index + 1).padStart(2, '0')}${revised ? '_v2' : ''}`;
+    const layout = parseBlueprint(
+      rows,
+      revised ? securityUpgrades[index]! : undefined
+    );
     const proof = validateSolution(layout, recordedInputs(layout, escape));
     if (!proof.ok) throw new Error(`${id}: ${proof.message}`);
     const { ok, message, metrics } = validateVaultForPublish(layout);
@@ -242,9 +327,16 @@ export function crewVaults(): CrewVault[] {
       hash: layoutHash(layout),
     };
   });
-  return cached;
+  cached.set(revised, vaults);
+  return vaults;
+}
+
+export function crewVaults(): CrewVault[] {
+  return loadCrewVaults(true);
 }
 
 export function crewVault(id: string): CrewVault | null {
-  return crewVaults().find((vault) => vault.id === id) ?? null;
+  return (
+    loadCrewVaults(id.endsWith('_v2')).find((vault) => vault.id === id) ?? null
+  );
 }

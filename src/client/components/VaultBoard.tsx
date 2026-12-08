@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useCallback, useEffect, useId, type CSSProperties } from 'react';
 import {
   canStep,
   DIR_DELTA,
@@ -7,7 +7,9 @@ import {
   isLaserActive,
   isWall,
   samePoint,
+  type PlayState,
 } from '../../shared/engine';
+import { securityLabel } from '../../shared/layout';
 import type {
   Direction,
   FloorConfig,
@@ -16,6 +18,7 @@ import type {
 } from '../../shared/types';
 import { getPoliceTorchPose } from '../policeLight';
 import { PixelSprite, HeistCharacter } from './PixelSprites';
+import { SecurityTileArt } from './SecurityTileArt';
 import {
   DIAMOND_GRID,
   DIAMOND_PALETTE,
@@ -32,13 +35,25 @@ type VaultBoardProps = {
   hasLoot: boolean;
   hasBonus: boolean;
   status: 'playing' | 'caught' | 'cleared';
-  caughtBy?: 'guard' | 'laser' | null | undefined;
+  caughtBy?: PlayState['caughtBy'] | undefined;
   highlightSlots?: Point[] | undefined;
   selectedSlot?: Point | null;
   interactive?: boolean;
   requiredStep?: Point | null;
   editorMode?: boolean;
   onCellTap: (p: Point) => void;
+};
+
+const KEY_STEPS: Partial<Record<string, Point>> = {
+  arrowup: DIR_DELTA.N,
+  w: DIR_DELTA.N,
+  arrowdown: DIR_DELTA.S,
+  s: DIR_DELTA.S,
+  arrowleft: DIR_DELTA.W,
+  a: DIR_DELTA.W,
+  arrowright: DIR_DELTA.E,
+  d: DIR_DELTA.E,
+  ' ': { x: 0, y: 0 },
 };
 
 export const VaultBoard = ({
@@ -78,10 +93,42 @@ export const VaultBoard = ({
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
   const characterPixel = 2;
-  const canMoveTo = (point: Point) =>
-    status === 'playing' &&
-    (!requiredStep || samePoint(requiredStep, point)) &&
-    canStep(floor, playerPos, point);
+  const canMoveTo = useCallback(
+    (point: Point) =>
+      status === 'playing' &&
+      (!requiredStep || samePoint(requiredStep, point)) &&
+      canStep(floor, playerPos, point, hasLoot),
+    [status, requiredStep, floor, playerPos, hasLoot]
+  );
+
+  useEffect(() => {
+    if (editorMode || status !== 'playing') return;
+    const moveWithKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        (event.target.closest(
+          'input, select, textarea, [contenteditable="true"], dialog[open]'
+        ) ||
+          (event.key === ' ' &&
+            event.target.closest('button, a, summary, [role="button"]')))
+      )
+        return;
+      const delta = KEY_STEPS[event.key.toLowerCase()];
+      if (!delta) return;
+      event.preventDefault();
+      const target = { x: playerPos.x + delta.x, y: playerPos.y + delta.y };
+      if (interactive && canMoveTo(target)) onCellTap(target);
+    };
+    window.addEventListener('keydown', moveWithKey);
+    return () => window.removeEventListener('keydown', moveWithKey);
+  }, [canMoveTo, editorMode, interactive, onCellTap, playerPos, status]);
 
   const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
 
@@ -219,8 +266,8 @@ export const VaultBoard = ({
   }
 
   return (
-    <div className="pixel-frame w-full select-none">
-      <div className="relative overflow-hidden bg-[#080d1a]">
+    <div className="vault-surround pixel-frame w-full select-none">
+      <div className="relative overflow-hidden bg-[#08070d]">
         <svg
           viewBox={`0 0 ${totalW} ${totalH}`}
           className="block w-full h-auto touch-manipulation"
@@ -228,38 +275,6 @@ export const VaultBoard = ({
           role="group"
           aria-label={`${floor.title}, 8 by 8 vault`}
           tabIndex={editorMode ? -1 : 0}
-          onKeyDown={(event) => {
-            if (
-              !interactive ||
-              editorMode ||
-              event.defaultPrevented ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.altKey
-            )
-              return;
-            const delta = {
-              ArrowUp: DIR_DELTA.N,
-              w: DIR_DELTA.N,
-              ArrowDown: DIR_DELTA.S,
-              s: DIR_DELTA.S,
-              ArrowLeft: DIR_DELTA.W,
-              a: DIR_DELTA.W,
-              ArrowRight: DIR_DELTA.E,
-              d: DIR_DELTA.E,
-              ' ': { x: 0, y: 0 },
-            };
-            const direction = Object.entries(delta).find(
-              ([key]) => key === event.key
-            )?.[1];
-            if (!direction) return;
-            event.preventDefault();
-            const target = {
-              x: playerPos.x + direction.x,
-              y: playerPos.y + direction.y,
-            };
-            if (canMoveTo(target)) onCellTap(target);
-          }}
         >
           <defs>
             {/* Pixel-stepped diagonal red/orange hazard stripes */}
@@ -270,15 +285,44 @@ export const VaultBoard = ({
               patternUnits="userSpaceOnUse"
               patternTransform="rotate(-45)"
             >
-              <rect width="12" height="12" fill="#dc2626" fillOpacity="0.18" />
+              <rect width="12" height="12" fill="#b72535" fillOpacity="0.42" />
               <rect
                 x="0"
                 y="0"
                 width="5"
                 height="12"
                 fill="#f97316"
-                fillOpacity="0.24"
+                fillOpacity="0.66"
               />
+            </pattern>
+            <pattern
+              id={id('stone-grain')}
+              width="64"
+              height="64"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M6 32l15-9m-7 10 15-9M36 48l17-10M39 51l8-5M37 15l8-5"
+                stroke="#0d0c17"
+                strokeOpacity=".38"
+                strokeWidth="3"
+              />
+              <path
+                d="M11 43l4-2m42-11 4-2M25 10l6-4M45 59l4-2"
+                stroke="#95899e"
+                strokeOpacity=".22"
+                strokeWidth="2"
+              />
+            </pattern>
+            <pattern
+              id={id('sight-stripes')}
+              width="12"
+              height="12"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(-45)"
+            >
+              <rect width="12" height="12" fill="#f98948" fillOpacity=".17" />
+              <rect width="4" height="12" fill="#ffbf74" fillOpacity=".28" />
             </pattern>
 
             {coneGeometry.map((cone, i) =>
@@ -292,9 +336,9 @@ export const VaultBoard = ({
                   x2={cone.fx}
                   y2={cone.fy}
                 >
-                  <stop offset="0%" stopColor="#fff7d6" stopOpacity="0.68" />
-                  <stop offset="38%" stopColor="#ffe3a1" stopOpacity="0.42" />
-                  <stop offset="100%" stopColor="#ffc76e" stopOpacity="0.12" />
+                  <stop offset="0%" stopColor="#fffdf1" stopOpacity="1" />
+                  <stop offset="38%" stopColor="#ffedb5" stopOpacity="0.78" />
+                  <stop offset="100%" stopColor="#ffaf52" stopOpacity="0.3" />
                 </linearGradient>
               ) : null
             )}
@@ -361,8 +405,8 @@ export const VaultBoard = ({
             </radialGradient>
 
             <radialGradient id={id('torch-lens')}>
-              <stop offset="0%" stopColor="#fffbe5" stopOpacity="0.8" />
-              <stop offset="35%" stopColor="#ffe6a2" stopOpacity="0.3" />
+              <stop offset="0%" stopColor="#fffdf5" stopOpacity="1" />
+              <stop offset="35%" stopColor="#fff0ac" stopOpacity="0.65" />
               <stop offset="100%" stopColor="#ffe6a2" stopOpacity="0" />
             </radialGradient>
 
@@ -376,7 +420,7 @@ export const VaultBoard = ({
           </defs>
 
           {/* Outer Pixel Room Backdrop */}
-          <rect x="0" y="0" width={totalW} height={totalH} fill="#090e1c" />
+          <rect x="0" y="0" width={totalW} height={totalH} fill="#07060c" />
           <rect
             x="2"
             y="2"
@@ -411,14 +455,14 @@ export const VaultBoard = ({
                   y={ringT}
                   width={ringW}
                   height="10"
-                  fill="#3a4e6c"
+                  fill="#4d2942"
                 />
                 <rect
                   x={ringL}
                   y={ringT}
                   width={ringW}
                   height="2"
-                  fill="#7188a5"
+                  fill="#a25075"
                 />
                 <rect
                   x={ringL}
@@ -440,14 +484,14 @@ export const VaultBoard = ({
                   y={padTop}
                   width="10"
                   height={boardPx}
-                  fill="#2e405c"
+                  fill="#462438"
                 />
                 <rect
                   x={ringL}
                   y={padTop}
                   width="2"
                   height={boardPx}
-                  fill="#5f7694"
+                  fill="#893d64"
                 />
                 <rect
                   x={ringL + 8}
@@ -469,14 +513,14 @@ export const VaultBoard = ({
                   y={padTop}
                   width="10"
                   height={boardPx}
-                  fill="#293b55"
+                  fill="#361f35"
                 />
                 <rect
                   x={ringR - 10}
                   y={padTop}
                   width="2"
                   height={boardPx}
-                  fill="#435a78"
+                  fill="#783956"
                 />
                 <rect
                   x={ringR - 2}
@@ -498,14 +542,14 @@ export const VaultBoard = ({
                   y={ringB - 10}
                   width={ringW}
                   height="10"
-                  fill="#22324b"
+                  fill="#462337"
                 />
                 <rect
                   x={ringL}
                   y={ringB - 10}
                   width={ringW}
                   height="2"
-                  fill="#405571"
+                  fill="#a34367"
                 />
                 <rect
                   x={ringL}
@@ -588,9 +632,9 @@ export const VaultBoard = ({
               const px = padX + x * cell;
               const py = padTop + y * cell;
               const parity = (x + y) % 2 === 0;
-              const tileBase = parity ? '#24344b' : '#203047';
-              const tileShade = parity ? '#172337' : '#162235';
-              const tileLight = parity ? '#354961' : '#30445b';
+              const tileBase = parity ? '#373743' : '#2c303e';
+              const tileShade = parity ? '#191925' : '#1b1e27';
+              const tileLight = parity ? '#53505f' : '#414b59';
 
               return (
                 <g key={`tile-${x}-${y}`} pointerEvents="none">
@@ -602,6 +646,15 @@ export const VaultBoard = ({
                     height={cell - 2}
                     fill={tileBase}
                   />
+                  {!wall && (
+                    <rect
+                      x={px + 2}
+                      y={py + 2}
+                      width={cell - 4}
+                      height={cell - 4}
+                      fill={`url(#${id('stone-grain')})`}
+                    />
+                  )}
                   {/* Pixel Bevel Top-Left & Shadow Bottom-Right */}
                   <rect
                     x={px + 2}
@@ -771,7 +824,10 @@ export const VaultBoard = ({
                           width={cell - 8}
                           height={cell - 8}
                           fill="#67e8f9"
-                          fillOpacity="0.08"
+                          fillOpacity="0.14"
+                          stroke="#8ef4d2"
+                          strokeOpacity="0.72"
+                          strokeWidth="2"
                         />
                         {/* Pixel L-Corners */}
                         <rect
@@ -1057,6 +1113,17 @@ export const VaultBoard = ({
             </g>
           )}
 
+          {(floor.security ?? []).map((tile) => (
+            <SecurityTileArt
+              key={`${tile.x},${tile.y}`}
+              tile={tile}
+              x={cx(tile.x)}
+              y={cy(tile.y)}
+              size={cell}
+              hasLoot={hasLoot}
+            />
+          ))}
+
           {/* Dashed light previews the police sightline after the next step. */}
           <g pointerEvents="none">
             {nextConeGeometry.map(
@@ -1092,6 +1159,16 @@ export const VaultBoard = ({
                   data-patrol-beam="current"
                   data-guard-id={floor.guards[i]?.id}
                 >
+                  {cone.visionTiles.slice(1).map((tile) => (
+                    <rect
+                      key={`${tile.x},${tile.y}`}
+                      x={padX + tile.x * cell + 2}
+                      y={padTop + tile.y * cell + 2}
+                      width={cell - 4}
+                      height={cell - 4}
+                      fill={`url(#${id('sight-stripes')})`}
+                    />
+                  ))}
                   <polygon
                     points={cone.outer}
                     fill={`url(#${id(`cone-${i}`)})`}
@@ -1101,14 +1178,14 @@ export const VaultBoard = ({
                         : '#ffe3a1'
                     }
                     strokeOpacity={
-                      status === 'caught' && caughtBy === 'guard' ? 0.9 : 0.28
+                      status === 'caught' && caughtBy === 'guard' ? 1 : 0.62
                     }
-                    strokeWidth="1.5"
+                    strokeWidth="2"
                   />
                   <polygon
                     points={cone.core}
                     fill={`url(#${id(`cone-${i}`)})`}
-                    fillOpacity="0.55"
+                    fillOpacity="0.86"
                   />
                 </g>
               ) : null
@@ -1124,6 +1201,15 @@ export const VaultBoard = ({
             const yMid = cy(l.y);
             return (
               <g key={`laser-${i}`} pointerEvents="none">
+                {active && (
+                  <rect
+                    x={padX + l.x * cell + 2}
+                    y={padTop + l.y * cell + 2}
+                    width={cell - 4}
+                    height={cell - 4}
+                    fill={`url(#${id('danger-px')})`}
+                  />
+                )}
                 <rect
                   x={x0 - 2}
                   y={yMid - 5}
@@ -1372,14 +1458,14 @@ export const VaultBoard = ({
                           y={capBottom}
                           width={cell - 4}
                           height={faceH}
-                          fill="#1b2740"
+                          fill="#2b172a"
                         />
                         <rect
                           x={px + 2}
                           y={capBottom}
                           width={cell - 4}
                           height="2"
-                          fill="#30425f"
+                          fill="#6e3151"
                         />
                         <rect
                           x={px + 4}
@@ -1424,7 +1510,7 @@ export const VaultBoard = ({
                       y={capTop}
                       width={cell - 2}
                       height={capBottom - capTop}
-                      fill="#3c4f6c"
+                      fill={n && s && w && e ? '#231926' : '#512d42'}
                     />
                     <rect
                       x={px + 1}
@@ -1439,7 +1525,7 @@ export const VaultBoard = ({
                         y={capTop}
                         width={cell - 2}
                         height="3"
-                        fill="#7389a6"
+                        fill="#9d5076"
                       />
                     )}
                     {!w && (
@@ -1448,7 +1534,7 @@ export const VaultBoard = ({
                         y={capTop}
                         width="3"
                         height={capBottom - capTop}
-                        fill="#5d7492"
+                        fill="#794460"
                       />
                     )}
                     {!e && (
@@ -1594,6 +1680,14 @@ export const VaultBoard = ({
               {/* Pixel Police Officer Characters on Row y */}
               {(guardsByRow[y] ?? []).map(({ guard: g, x, y: gyIdx }) => {
                 const cur = getGuardFrame(g, turn);
+                const prev = getGuardFrame(g, Math.max(0, turn - 1));
+                const motion: CSSProperties & {
+                  '--patrol-x': string;
+                  '--patrol-y': string;
+                } = {
+                  '--patrol-x': `${(prev.x - cur.x) * cell}px`,
+                  '--patrol-y': `${(prev.y - cur.y) * cell}px`,
+                };
                 const gx = cx(x);
                 const gy = cy(gyIdx);
                 const torch = getPoliceTorchPose(
@@ -1609,7 +1703,12 @@ export const VaultBoard = ({
                     samePoint(t, playerPos)
                   );
                 return (
-                  <g key={`cop-${g.id}`}>
+                  <g
+                    key={`cop-${g.id}-${turn}`}
+                    data-patrol-tile={`${cur.x},${cur.y}`}
+                    className={samePoint(prev, cur) ? undefined : 'patrol-step'}
+                    style={motion}
+                  >
                     <rect
                       x={gx - 15}
                       y={gy + 23}
@@ -1630,8 +1729,14 @@ export const VaultBoard = ({
                     <circle
                       cx={torch.lensX}
                       cy={torch.lensY}
-                      r="11"
+                      r="17"
                       fill={`url(#${id('torch-lens')})`}
+                    />
+                    <circle
+                      cx={torch.lensX}
+                      cy={torch.lensY}
+                      r="2.6"
+                      fill="#fffdf5"
                     />
 
                     {spottedPlayer && (
@@ -1729,8 +1834,12 @@ export const VaultBoard = ({
           {Array.from({ length: floor.size }).map((_, y) =>
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
+              const security = floor.security?.find((tile) =>
+                samePoint(tile, p)
+              );
               const label = [
                 isWall(floor, p) ? 'wall' : '',
+                security ? securityLabel(security, hasLoot) : '',
                 samePoint(p, floor.start) ? 'start' : '',
                 samePoint(p, floor.loot) && !hasLoot ? 'diamond' : '',
                 samePoint(p, floor.exit)

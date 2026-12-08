@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { canStep, samePoint } from '../shared/engine';
-import { asFloor } from '../shared/layout';
+import { asFloor, type VaultLayout } from '../shared/layout';
 import { formatRaceTime, RACE_RULES } from '../shared/race';
 import type {
   AttemptMode,
@@ -24,12 +24,20 @@ import type {
 } from '../shared/raceApi';
 import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
+import { MissionBriefing } from './components/MissionBriefing';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
 import { VaultScene } from './components/VaultPreview';
 import { isLocalPreview, raceApi } from './raceClient';
 
 type View = 'lobby' | 'play' | 'dossier' | 'builder';
+type LobbyPanel = 'today' | 'create' | 'chase';
+
+const missions: Array<{ id: LobbyPanel; label: string }> = [
+  { id: 'today', label: 'Today’s Vault' },
+  { id: 'create', label: 'Create Vault' },
+  { id: 'chase', label: 'Chase a Vault' },
+];
 
 const errorText = (error: unknown) =>
   error instanceof Error
@@ -75,13 +83,16 @@ function DifficultyChip({ difficulty }: { difficulty: string }) {
   );
 }
 
-function Legend() {
+function Legend({ layout }: { layout: VaultLayout }) {
+  const security = new Set(layout.security?.map((tile) => tile.kind));
   return (
     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#a8b8cc]">
-      <span className="flex items-center gap-2">
-        <span className="legend-grate" aria-hidden="true" />
-        Vent grate
-      </span>
+      {layout.vents.length > 0 && (
+        <span className="flex items-center gap-2">
+          <span className="legend-grate" aria-hidden="true" />
+          Vent grate
+        </span>
+      )}
       <span className="flex items-center gap-2">
         <span className="legend-laser" aria-hidden="true" />
         Laser
@@ -102,6 +113,30 @@ function Legend() {
         <span className="legend-next" aria-hidden="true" />
         Next laser
       </span>
+      {security.has('shutter') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#ff94cc]" aria-hidden="true">
+            ▥
+          </span>{' '}
+          Gate · opens with diamond
+        </span>
+      )}
+      {security.has('turnstile') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#8ff9eb]" aria-hidden="true">
+            ➜
+          </span>{' '}
+          Turnstile · enter with arrow
+        </span>
+      )}
+      {security.has('plate') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#ffb38a]" aria-hidden="true">
+            ▣
+          </span>{' '}
+          Plate · don’t wait here
+        </span>
+      )}
     </div>
   );
 }
@@ -230,7 +265,7 @@ function RaidList({
 }) {
   return (
     <Section
-      title="RAID QUEUE"
+      title="Choose a vault to chase"
       action={
         <span className="font-mono text-xs text-[#92abbd]">
           {cards.some((card) => card.isCrew)
@@ -274,7 +309,11 @@ function RaidList({
               disabled={busy}
               onClick={() => onRaid(card)}
             >
-              {card.played ? 'Open last raid' : 'Raid vault'}
+              {card.canResume
+                ? 'Resume chase'
+                : card.played
+                  ? 'Chase again'
+                  : 'Chase vault'}
             </button>
             {card.played && (
               <button
@@ -457,9 +496,10 @@ function PlayScreen({
           onCellTap={onMove}
         />
       </div>
-      <Legend />
+      <Legend layout={vault.layout} />
       <p className="text-center text-xs text-[#a8b8cc]">
-        Tap your tile to wait. Dashed sightlines show the next turn.
+        Arrow keys or tap to move · Space or tap your tile to wait. Dashed
+        sightlines preview the next turn.
       </p>
       {expired && (
         <button
@@ -505,11 +545,11 @@ function Dossier({
   const discussionUrl = result.discussionUrl;
   const primary =
     mode === 'raid' && !result.raid
-      ? 'Back to the raid queue'
+      ? 'Back to Chase a Vault'
       : !cleared
         ? 'Try the vault again'
         : mode === 'raid'
-          ? 'Back to the raid queue'
+          ? 'Back to Chase a Vault'
           : training
             ? 'Back to the race'
             : 'View today’s standings';
@@ -603,6 +643,11 @@ function Dossier({
 export const App = () => {
   const [init, setInit] = useState<InitResponse | null>(null);
   const [view, setView] = useState<View>('lobby');
+  const [lobbyPanel, setLobbyPanel] = useState<LobbyPanel>('today');
+  const [pendingStart, setPendingStart] = useState<{
+    mode: AttemptMode;
+    vaultId: string | undefined;
+  } | null>(null);
   const [mode, setMode] = useState<AttemptMode>('race');
   const [vault, setVault] = useState<DailyVaultView | RaidVaultView | null>(
     null
@@ -691,6 +736,7 @@ export const App = () => {
   };
 
   const enter = async (nextMode: AttemptMode, vaultId?: string) => {
+    if (busy) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -722,6 +768,16 @@ export const App = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const requestStart = (
+    nextMode: AttemptMode,
+    vaultId?: string,
+    resume = false
+  ) => {
+    if (busy) return;
+    if (resume) void enter(nextMode, vaultId);
+    else setPendingStart({ mode: nextMode, vaultId });
   };
 
   const finish = async (id: string) => {
@@ -763,7 +819,7 @@ export const App = () => {
       return;
     const floor = asFloor(vault.layout);
     if (
-      !canStep(floor, attempt.state.pos, point) ||
+      !canStep(floor, attempt.state.pos, point, attempt.state.hasLoot) ||
       (attempt.firstStep &&
         attempt.state.turn === 0 &&
         !samePoint(attempt.firstStep, point))
@@ -902,6 +958,23 @@ export const App = () => {
     );
   }
 
+  const briefing = pendingStart && (
+    <MissionBriefing
+      action={
+        pendingStart.mode === 'training'
+          ? 'Start practice'
+          : pendingStart.mode === 'raid'
+            ? 'Start chase'
+            : 'Start run'
+      }
+      onCancel={() => setPendingStart(null)}
+      onStart={() => {
+        setPendingStart(null);
+        void enter(pendingStart.mode, pendingStart.vaultId);
+      }}
+    />
+  );
+
   if (view === 'play' && attempt && vault) {
     return (
       <div className="blueprint-paper min-h-screen px-2 py-2 text-[#f5ebd6]">
@@ -949,9 +1022,10 @@ export const App = () => {
               void refresh(true);
               return;
             }
-            void enter(mode, result.attempt.vaultId);
+            requestStart(mode, result.attempt.vaultId);
           }}
         />
+        {briefing}
       </div>
     );
   }
@@ -1005,6 +1079,23 @@ export const App = () => {
     <div className="blueprint-paper min-h-screen px-3 py-3 text-[#f5ebd6]">
       <div className="community-shell flex flex-col gap-3">
         <TopBar init={init} audio={audio} onAudio={toggleAudio} />
+        <nav
+          aria-label="Vault modes"
+          className="mission-picker grid grid-cols-3 gap-2"
+        >
+          {missions.map(({ id, label }) => (
+            <button
+              type="button"
+              key={id}
+              aria-pressed={lobbyPanel === id}
+              disabled={busy}
+              className="px-btn min-h-12 px-1 text-sm sm:px-3"
+              onClick={() => setLobbyPanel(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
 
         {error && (
           <p className="border-2 border-[#fb7185] bg-[#2a0d16] p-2 text-sm text-[#fecdd3]">
@@ -1017,195 +1108,204 @@ export const App = () => {
           </p>
         )}
 
-        <section className="px-panel px-panel--gold flex flex-col gap-3 p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="px-label text-xs text-[#e6c46e]">
-                TODAY’S VAULT · {init.dayKey}
-              </p>
-              <h1 className="text-2xl leading-tight">{init.vault.title}</h1>
-            </div>
-            <DifficultyChip difficulty={init.vault.difficulty} />
-          </div>
-          <VaultScene layout={init.vault.layout} />
-          <div className="flex items-center justify-between font-mono text-xs text-[#a8b8cc]">
-            <span>PAR {init.vault.par}</span>
-            {init.leaderboard.crowdVisible && (
-              <span>
-                {init.leaderboard.plays} in today · {init.leaderboard.clears}{' '}
-                cracked
-              </span>
-            )}
-          </div>
-          {cleared && init.entry ? (
-            <>
-              <p className="px-title text-3xl text-[#99f6e4]">
-                {formatRaceTime(raceTime)}
-              </p>
-              <p className="font-mono text-sm text-[#a8b8cc]">
-                {init.entry.attempts}{' '}
-                {init.entry.attempts === 1 ? 'try' : 'tries'} ·{' '}
-                {init.entry.clearMoves ?? 0} moves
-                {init.leaderboard.you
-                  ? ` · rank #${init.leaderboard.you.rank}`
-                  : ''}
-              </p>
-              {init.entry.clearAttemptId && (
+        {lobbyPanel === 'today' && (
+          <>
+            <section className="px-panel px-panel--gold flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="px-label text-xs text-[#e6c46e]">
+                    TODAY’S VAULT · {init.dayKey}
+                  </p>
+                  <h1 className="text-2xl leading-tight">{init.vault.title}</h1>
+                </div>
+                <DifficultyChip difficulty={init.vault.difficulty} />
+              </div>
+              <VaultScene layout={init.vault.layout} />
+              <div className="flex items-center justify-between font-mono text-xs text-[#a8b8cc]">
+                <span>PAR {init.vault.par}</span>
+                {init.leaderboard.crowdVisible && (
+                  <span>
+                    {init.leaderboard.plays} in today ·{' '}
+                    {init.leaderboard.clears} cracked
+                  </span>
+                )}
+              </div>
+              {cleared && init.entry ? (
+                <>
+                  <p className="px-title text-3xl text-[#99f6e4]">
+                    {formatRaceTime(raceTime)}
+                  </p>
+                  <p className="font-mono text-sm text-[#a8b8cc]">
+                    {init.entry.attempts}{' '}
+                    {init.entry.attempts === 1 ? 'try' : 'tries'} ·{' '}
+                    {init.entry.clearMoves ?? 0} moves
+                    {init.leaderboard.you
+                      ? ` · rank #${init.leaderboard.you.rank}`
+                      : ''}
+                  </p>
+                  {init.entry.clearAttemptId && (
+                    <button
+                      type="button"
+                      className="px-btn px-btn--teal min-h-12 w-full text-sm"
+                      disabled={busy}
+                      onClick={() => {
+                        const id = init.entry?.clearAttemptId;
+                        if (!id) return;
+                        setBusy(true);
+                        setNotice('');
+                        setError('');
+                        setMode('race');
+                        setCommented(false);
+                        void finish(id).finally(() => setBusy(false));
+                      }}
+                    >
+                      View my Dossier
+                    </button>
+                  )}
+                </>
+              ) : (
                 <button
                   type="button"
-                  className="px-btn px-btn--teal min-h-12 w-full text-sm"
-                  disabled={busy}
-                  onClick={() => {
-                    const id = init.entry?.clearAttemptId;
-                    if (!id) return;
-                    setBusy(true);
-                    setNotice('');
-                    setError('');
-                    setMode('race');
-                    setCommented(false);
-                    void finish(id).finally(() => setBusy(false));
-                  }}
+                  className="px-btn px-btn--gold min-h-[48px] w-full text-sm"
+                  disabled={busy || !init.user}
+                  onClick={() => requestStart('race', undefined, !!open)}
                 >
-                  View my Dossier
+                  {busy
+                    ? 'Opening the vault…'
+                    : open
+                      ? 'Resume your run'
+                      : 'Crack the vault'}
                 </button>
               )}
-            </>
-          ) : (
-            <button
-              type="button"
-              className="px-btn px-btn--gold min-h-[48px] w-full text-sm"
-              disabled={busy || !init.user}
-              onClick={() => void enter('race')}
-            >
-              {busy
-                ? 'Opening the vault…'
-                : open
-                  ? 'Resume your run'
-                  : 'Crack the vault'}
-            </button>
-          )}
-          {!init.user && (
-            <p className="text-sm text-[#fecdd3]">
-              Sign in to Reddit to enter the race.
-            </p>
-          )}
-          {init.entry && !cleared && (
-            <p className="font-mono text-xs text-[#a8b8cc]">
-              Committed clock: {formatRaceTime(raceTime)} · attempts{' '}
-              {init.entry.attempts} · hints {init.entry.hints}/3
-            </p>
-          )}
-          <p className="text-xs leading-snug text-[#a8b8cc]">
-            One vault for every thief. The clock starts on your first attempt
-            and keeps every retry. Caught runs add 10 seconds; hints add 20.
-          </p>
-        </section>
-
-        {init.user && !init.trainingDone && (
-          <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
-            <div>
-              <p className="px-label text-xs text-[#99f6e4]">FIRST TIME?</p>
-              <p className="text-sm leading-snug">
-                Practice vault. No clock, no rank, guided first step.
+              {!init.user && (
+                <p className="text-sm text-[#fecdd3]">
+                  Sign in to Reddit to enter the race.
+                </p>
+              )}
+              {init.entry && !cleared && (
+                <p className="font-mono text-xs text-[#a8b8cc]">
+                  Committed clock: {formatRaceTime(raceTime)} · attempts{' '}
+                  {init.entry.attempts} · hints {init.entry.hints}/3
+                </p>
+              )}
+              <p className="text-xs leading-snug text-[#a8b8cc]">
+                One vault for every thief. The clock starts on your first
+                attempt and keeps every retry. Caught runs add 10 seconds; hints
+                add 20.
               </p>
+            </section>
+
+            {init.user && !init.trainingDone && (
+              <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
+                <div>
+                  <p className="px-label text-xs text-[#99f6e4]">FIRST TIME?</p>
+                  <p className="text-sm leading-snug">
+                    Practice vault. No clock, no rank, guided first step.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="px-btn px-btn--teal min-h-[42px] px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => requestStart('training')}
+                >
+                  Practice
+                </button>
+              </section>
+            )}
+
+            <div id="standings">
+              <Leaderboard init={init} />
             </div>
-            <button
-              type="button"
-              className="px-btn px-btn--teal min-h-[42px] px-2 text-xs"
-              disabled={busy}
-              onClick={() => void enter('training')}
-            >
-              Practice
-            </button>
-          </section>
+          </>
         )}
 
-        <div id="standings">
-          <Leaderboard init={init} />
-        </div>
+        {lobbyPanel === 'chase' && (
+          <RaidList
+            cards={init.raids}
+            recent={init.recentRaid}
+            busy={busy || !init.user}
+            reporting={reporting}
+            onRaid={(card) => requestStart('raid', card.id, card.canResume)}
+            onToggleReport={(id) =>
+              setReporting((current) => (current === id ? null : id))
+            }
+            onReport={(id, reason) => void report(id, reason)}
+          />
+        )}
 
-        <RaidList
-          cards={init.raids}
-          recent={init.recentRaid}
-          busy={busy || !init.user}
-          reporting={reporting}
-          onRaid={(card) => void enter('raid', card.id)}
-          onToggleReport={(id) =>
-            setReporting((current) => (current === id ? null : id))
-          }
-          onReport={(id, reason) => void report(id, reason)}
-        />
-
-        <Section
-          title="BUILD A VAULT"
-          action={
-            <span className="font-mono text-xs text-[#92abbd]">
-              {init.builder.published ? 'live' : 'one / day'}
-            </span>
-          }
-        >
-          {init.builder.published ? (
-            <div className="flex flex-col gap-1">
-              <p className="text-sm text-[#f5ebd6]">
-                {init.builder.published.title}
-              </p>
-              <p className="font-mono text-xs text-[#a8b8cc]">
-                {init.builder.published.plays} plays ·{' '}
-                {init.builder.published.clears} cracks ·{' '}
-                {init.builder.published.hidden ? 'Hidden' : '72h raid window'}
-              </p>
-              <p className="text-xs text-[#92abbd]">
-                Your loot stays with you when anyone raids this vault.
-              </p>
-            </div>
-          ) : init.builder.unlocked ? (
-            <>
+        {lobbyPanel === 'create' && (
+          <Section
+            title="Create a vault"
+            action={
+              <span className="font-mono text-xs text-[#92abbd]">
+                {init.builder.published ? 'live' : 'one / day'}
+              </span>
+            }
+          >
+            {init.builder.published ? (
+              <div className="flex flex-col gap-1">
+                <p className="text-sm text-[#f5ebd6]">
+                  {init.builder.published.title}
+                </p>
+                <p className="font-mono text-xs text-[#a8b8cc]">
+                  {init.builder.published.plays} plays ·{' '}
+                  {init.builder.published.clears} cracks ·{' '}
+                  {init.builder.published.hidden ? 'Hidden' : '72h raid window'}
+                </p>
+                <p className="text-xs text-[#92abbd]">
+                  Your loot stays with you when anyone raids this vault.
+                </p>
+              </div>
+            ) : init.builder.unlocked ? (
+              <>
+                <p className="text-sm leading-snug text-[#a8b8cc]">
+                  Lay out traps, gates and patrols. Prove your escape, then send
+                  your vault to the chase queue.
+                </p>
+                <button
+                  type="button"
+                  className="px-btn px-btn--teal min-h-[44px] w-full text-sm"
+                  onClick={() => setView('builder')}
+                >
+                  Open vault editor
+                </button>
+              </>
+            ) : (
               <p className="text-sm leading-snug text-[#a8b8cc]">
-                Place walls, guards, lasers and a diamond. Prove your escape,
-                then publish one vault for the raid queue.
+                Clear today’s vault or finish the practice run to unlock the
+                builder.
               </p>
-              <button
-                type="button"
-                className="px-btn px-btn--teal min-h-[44px] w-full text-sm"
-                onClick={() => setView('builder')}
-              >
-                Open vault editor
-              </button>
-            </>
-          ) : (
-            <p className="text-sm leading-snug text-[#a8b8cc]">
-              Clear today’s vault or finish the practice run to unlock the
-              builder.
-            </p>
-          )}
-          {init.builder.earlierVaults.length > 0 && (
-            <details className="border-t border-[#24384e] pt-2 text-sm">
-              <summary className="cursor-pointer text-[#e6c46e]">
-                Earlier vaults
-              </summary>
-              <ul className="mt-2 flex flex-col gap-2">
-                {init.builder.earlierVaults.map((published) => (
-                  <li
-                    key={published.id}
-                    className="flex flex-wrap justify-between gap-2"
-                  >
-                    <span>{published.title}</span>
-                    <span className="font-mono text-xs text-[#a8b8cc]">
-                      {published.hidden
-                        ? 'Hidden'
-                        : published.archived
-                          ? 'Archived'
-                          : 'Live'}{' '}
-                      · {published.plays} plays · {published.clears} cracks
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </Section>
+            )}
+            {init.builder.earlierVaults.length > 0 && (
+              <details className="border-t border-[#24384e] pt-2 text-sm">
+                <summary className="cursor-pointer text-[#e6c46e]">
+                  Earlier vaults
+                </summary>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {init.builder.earlierVaults.map((published) => (
+                    <li
+                      key={published.id}
+                      className="flex flex-wrap justify-between gap-2"
+                    >
+                      <span>{published.title}</span>
+                      <span className="font-mono text-xs text-[#a8b8cc]">
+                        {published.hidden
+                          ? 'Hidden'
+                          : published.archived
+                            ? 'Archived'
+                            : 'Live'}{' '}
+                        · {published.plays} plays · {published.clears} cracks
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Section>
+        )}
 
-        {init.vaultOfTheDay && (
+        {lobbyPanel === 'chase' && init.vaultOfTheDay && (
           <section className="px-panel flex flex-col gap-1 p-3">
             <p className="px-label text-xs text-[#e6c46e]">VAULT OF THE DAY</p>
             <p className="text-sm text-[#f5ebd6]">
@@ -1217,37 +1317,7 @@ export const App = () => {
           </section>
         )}
 
-        <section className="px-panel flex flex-col gap-1 p-3">
-          <p className="px-label text-xs text-[#e6c46e]">YOUR RECORD</p>
-          <div className="profile-counters">
-            <div>
-              <strong>{init.profile.streak}</strong>
-              <span className="text-xs text-[#a8b8cc]">day streak</span>
-            </div>
-            <div>
-              <strong>{init.profile.clearedDays}</strong>
-              <span className="text-xs text-[#a8b8cc]">cleared days</span>
-            </div>
-            <div>
-              <strong>{init.profile.raidsCleared}</strong>
-              <span className="text-xs text-[#a8b8cc]">raids cracked</span>
-            </div>
-            <div>
-              <strong>{init.profile.published}</strong>
-              <span className="text-xs text-[#a8b8cc]">vaults built</span>
-            </div>
-          </div>
-          <p className="font-mono text-xs text-[#a8b8cc]">
-            {init.profile.rankTitle} · {init.profile.xp} XP
-            {init.profile.bestMs !== null
-              ? ` · best ${formatRaceTime(init.profile.bestMs)}`
-              : ''}
-          </p>
-        </section>
-
-        <p className="pb-4 text-center text-sm leading-snug text-[#cfe8ff]">
-          {init.payoff}
-        </p>
+        {briefing}
       </div>
     </div>
   );

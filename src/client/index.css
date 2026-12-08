@@ -1,40 +1,16 @@
 @import 'tailwindcss';
 
-@font-face {
-  font-family: 'Silkscreen';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('./assets/fonts/silkscreen-regular-latin.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Silkscreen';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('./assets/fonts/silkscreen-bold-latin.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Pixelify Sans';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('./assets/fonts/pixelify-sans-latin.woff2') format('woff2');
-}
-
 @theme {
-  --font-sans: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Silkscreen', ui-monospace, 'Courier New', monospace;
+  --font-sans: system-ui, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
 @layer base {
   html,
   body {
-    background-color: #060a14;
+    background-color: #09070e;
     color: #f5ebd6;
-    font-family: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: contain;
   }
@@ -44,26 +20,36 @@
     font-weight: 700;
   }
 
-  button {
-    font-family: 'Silkscreen', ui-monospace, monospace;
+  :where(
+    button:enabled,
+    a[href],
+    select:enabled,
+    summary,
+    [role='button']:not([aria-disabled='true'])
+  ) {
+    cursor: pointer;
   }
 
-  input,
-  select,
-  textarea,
-  option {
-    font-family: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
+  :where(
+    button:enabled,
+    a[href],
+    select:enabled,
+    summary,
+    [role='button']:not([aria-disabled='true'])
+  ):focus-visible {
+    outline: 2px solid #9af4dd;
+    outline-offset: 2px;
   }
 }
 
 .blueprint-paper {
-  background-color: #070d18;
+  background-color: #09070e;
   background-image:
     radial-gradient(
       circle at 50% 18%,
-      rgba(42, 161, 152, 0.16) 0%,
-      rgba(20, 36, 60, 0.25) 40%,
-      rgba(7, 13, 24, 0.9) 72%
+      rgba(96, 51, 95, 0.26) 0%,
+      rgba(40, 26, 48, 0.36) 40%,
+      rgba(9, 7, 14, 0.93) 72%
     ),
     radial-gradient(
       circle at 12% 88%,
@@ -240,7 +226,7 @@
 @keyframes glint {
   0%,
   100% {
-    opacity: 0.72;
+    opacity: 0.9;
     transform: scale(0.95);
   }
   50% {
@@ -396,32 +382,52 @@
   animation: vision-breathe 2.9s ease-in-out infinite;
 }
 
+@keyframes patrol-step {
+  from {
+    transform: translate(var(--patrol-x), var(--patrol-y));
+  }
+  to {
+    transform: translate(0, 0);
+  }
+}
+
+.patrol-step {
+  animation: patrol-step 150ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .patrol-step,
+  .animate-vision-breathe {
+    animation: none;
+  }
+}
+
 /* ---- Pixel UI kit ---- */
 
 .px-title {
-  font-family: 'Silkscreen', ui-monospace, monospace;
-  letter-spacing: 0.08em;
+  font-weight: 820;
+  letter-spacing: 0.095em;
   text-shadow: 2px 2px 0 #03060c;
 }
 
 .px-label {
-  font-family: 'Silkscreen', ui-monospace, monospace;
+  font-weight: 720;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .px-panel {
   position: relative;
-  background-color: #0b1828;
-  border: 3px solid #314a68;
+  background-color: #17121f;
+  border: 2px solid #44354e;
   border-radius: 0;
   box-shadow:
     0 4px 0 #03060c,
-    inset 0 0 0 2px #08111d;
+    inset 0 0 0 2px #100d17;
 }
 
 .px-panel--gold {
-  border-color: #a67c2a;
+  border-color: #7b5366;
   box-shadow:
     0 4px 0 #03060c,
     inset 0 0 0 2px rgba(212, 168, 67, 0.14);
@@ -462,14 +468,12 @@
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  border: 2px solid #3a5070;
+  border: 2px solid #574262;
   border-radius: 0;
-  background-color: #101f33;
+  background-color: #251b31;
   color: #f5ebd6;
   box-shadow: 0 3px 0 #03060c;
-  font-family: 'Silkscreen', ui-monospace, monospace;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: 700;
   text-align: center;
   transition:
     transform 60ms steps(2, end),
@@ -478,7 +482,7 @@
 }
 
 .px-btn:hover {
-  background-color: #172b45;
+  background-color: #3a2b48;
 }
 
 .px-btn:active {
@@ -559,7 +563,7 @@
   border: 2px solid currentColor;
   border-radius: 0;
   padding: 0.1rem 0.4rem;
-  font-family: 'Silkscreen', ui-monospace, monospace;
+  font-weight: 700;
   font-size: 12px;
   letter-spacing: 0.06em;
   line-height: 1.4;
@@ -608,6 +612,59 @@
   width: calc(100% + 20px);
   max-width: 620px;
   margin-inline: -10px;
+}
+
+.vault-surround.pixel-frame {
+  border-color: #664055;
+  background: #120c17;
+  box-shadow:
+    0 0 28px #571e494d,
+    0 5px 0 #050407;
+}
+
+.mission-picker button[aria-pressed='true'] {
+  background: #432444;
+  border-color: #cc83ac;
+  color: #ffebf4;
+  box-shadow:
+    inset 0 -3px #cc83ac,
+    0 3px 0 #0a080f;
+}
+
+.mission-briefing {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  overflow: auto;
+  color: #f5ebd6;
+  background: #211828;
+  border: 2px solid #bf7599;
+  box-shadow:
+    0 16px 45px #040207a8,
+    inset 0 0 0 3px #130e1a;
+}
+
+.mission-briefing::backdrop {
+  background: #06040ded;
+  backdrop-filter: blur(3px);
+}
+
+.briefing-step {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 3px;
+  background: #140e1c;
+  border: 1px solid #61476d;
+}
+
+.briefing-step svg {
+  width: 48px;
+  height: 48px;
+  shape-rendering: crispEdges;
 }
 
 .legend-grate,

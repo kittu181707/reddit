@@ -132,6 +132,7 @@ export type RaidCard = {
   top3: RaidTopRow[];
   isOwn: boolean;
   played: boolean;
+  canResume?: boolean;
 };
 
 export type RaidVaultView = RaidCard & {

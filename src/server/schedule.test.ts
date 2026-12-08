@@ -32,6 +32,17 @@ void test('the Dec 8-20 launch schedule is fully verified', () => {
       metrics.difficulty === 'Hard' || metrics.difficulty === 'Brutal',
       row.dayKey
     );
+    assert.deepEqual(
+      new Set(row.vault.layout.security?.map((tile) => tile.kind)),
+      new Set(['shutter', 'turnstile', 'plate'])
+    );
+    assert.ok(row.vault.layout.guards.length > 0);
+    for (const guard of row.vault.layout.guards) {
+      assert.ok(
+        new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size > 1,
+        row.dayKey
+      );
+    }
     assert.equal(validateDailyMetrics(row.vault), null);
   }
 });

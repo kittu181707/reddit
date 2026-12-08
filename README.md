@@ -2,7 +2,9 @@
 
 Crack today’s vault faster than anyone. Then build one nobody else can crack.
 
-Vaultline is a Devvit Web game for Reddit. Everyone races the same 8×8 vault, which changes at **00:00 UTC**. Tap adjacent tiles to move, tap your own tile to wait, and take the diamond before heading to the exit. The board shows guard sightlines and the turns when lasers will fire. New players can finish an untimed practice vault with a highlighted first move. Sound effects are on by default; music is opt-in.
+Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Space or a tap on your own tile waits a turn.
+
+Police patrols and lasers advance after every move or wait. Diamond gates open after you take the diamond. Enter one-way turnstiles in the direction of their arrows, cross pressure plates without waiting, and use paired vents to move between grates. New players can finish an untimed practice vault with a highlighted first move. Sound effects are on by default; music is opt-in.
 
 ## The race clock
 
@@ -11,7 +13,7 @@ Vaultline is a Devvit Web game for Reddit. Everyone races the same 8×8 vault, w
 - Standings sort by time including penalties, then fewer attempts, fewer moves, and earliest clear. The top ten appear after five distinct racers enter. You can see your own verified rank even if the crowd board is hidden or you are outside the top ten.
 - Use the Dossier to copy your result or explicitly post it to the day’s thread. Result lines look like `Cracked in 41s, 2 tries`.
 
-## Build and raid
+## Create and chase
 
 After a ranked clear or practice clear, choose a preset title and build up to one vault per UTC day. Templates, undo and redo are available in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to raids for **72 hours**, then archive. Your loot stays with you when anyone raids your vault.
 

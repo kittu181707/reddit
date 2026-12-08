@@ -12,6 +12,7 @@ import type {
   GuardSpec,
   LaserSpec,
   Point,
+  SecurityTile,
   VentPair,
 } from './types';
 
@@ -21,6 +22,7 @@ export const VAULT_LIMITS = {
   lasers: 6,
   hazards: 8,
   vents: 3,
+  security: 12,
   frames: 8,
   actions: 200,
 };
@@ -34,6 +36,8 @@ export type VaultLayout = {
   vents: VentPair[];
   lasers: LaserSpec[];
   guards: GuardSpec[];
+  // Optional so drafts, published vaults and open attempts saved before security tiles still play.
+  security?: SecurityTile[];
 };
 export function competitionAt(now: number, day?: string) {
   const id = day ?? new Date(now).toISOString().slice(0, 10);
@@ -80,19 +84,28 @@ export function gridPoint(
 function direction(value: unknown): value is Direction {
   return value === 'N' || value === 'E' || value === 'S' || value === 'W';
 }
+
+const headings: Record<Direction, string> = {
+  N: 'north',
+  E: 'east',
+  S: 'south',
+  W: 'west',
+};
+
+export function securityLabel(tile: SecurityTile, hasLoot: boolean): string {
+  if (tile.kind === 'shutter')
+    return hasLoot
+      ? 'open diamond gate'
+      : 'diamond gate, opens after collecting the diamond';
+  if (tile.kind === 'turnstile')
+    return `turnstile, enter moving ${headings[tile.dir]}`;
+  return 'pressure plate, do not wait here';
+}
 const keyOf = (p: Point) => `${p.x},${p.y}`;
 
 export function parseLayout(
   raw: unknown,
-  limits: {
-    walls: number;
-    vents: number;
-    guards: number;
-    lasers: number;
-    hazards: number;
-    frames: number;
-    actions: number;
-  } = VAULT_LIMITS
+  limits = VAULT_LIMITS
 ): { ok: true; layout: VaultLayout } | { ok: false; message: string } {
   const bad = (message: string): { ok: false; message: string } => ({
     ok: false,
@@ -107,7 +120,8 @@ export function parseLayout(
     !Array.isArray(raw.walls) ||
     !Array.isArray(raw.vents) ||
     !Array.isArray(raw.lasers) ||
-    !Array.isArray(raw.guards)
+    !Array.isArray(raw.guards) ||
+    (raw.security !== undefined && !Array.isArray(raw.security))
   )
     return bad('Vault objects are missing.');
   if (
@@ -115,10 +129,11 @@ export function parseLayout(
     raw.vents.length > limits.vents ||
     raw.guards.length > limits.guards ||
     raw.lasers.length > limits.lasers ||
-    raw.guards.length + raw.lasers.length > limits.hazards
+    raw.guards.length + raw.lasers.length > limits.hazards ||
+    (raw.security?.length ?? 0) > limits.security
   )
     return bad(
-      `Object limit exceeded. Use up to ${limits.walls} walls, ${limits.vents} vent pairs, ${limits.guards} guards and ${limits.hazards} total hazards (${limits.lasers} lasers max).`
+      `Object limit exceeded. Use up to ${limits.walls} walls, ${limits.vents} vent pairs, ${limits.security} security tiles and ${limits.hazards} guards or lasers combined.`
     );
   const occupied = new Set<string>();
   const reserve = (p: Point) => {
@@ -140,6 +155,22 @@ export function parseLayout(
     if (!gridPoint(w) || !reserve(w))
       return bad('Walls must be in bounds and cannot overlap another object.');
     walls.push({ x: w.x, y: w.y });
+  }
+  const security: SecurityTile[] = [];
+  for (const tile of raw.security ?? []) {
+    if (!gridPoint(tile) || !reserve(tile))
+      return bad(
+        'A gate, turnstile or pressure plate needs its own free tile.'
+      );
+    const { x, y, kind, dir } = tile;
+    if (kind === 'turnstile' && direction(dir))
+      security.push({ x, y, kind, dir });
+    else if (kind === 'shutter' || kind === 'plate')
+      security.push({ x, y, kind });
+    else
+      return bad(
+        'Choose a gate, pressure plate or turnstile with a valid direction.'
+      );
   }
   const vents: VentPair[] = [];
   for (const v of raw.vents) {
@@ -223,6 +254,7 @@ export function parseLayout(
     vents,
     lasers,
     guards,
+    ...(security.length ? { security } : {}),
   };
   if (detectHazardAt(asFloor(layout), layout.start, 0))
     return bad('The thief must start outside active security.');
@@ -261,7 +293,10 @@ export function validateSolution(
       };
     const { nextState } = stepFloor(floor, state, point);
     if (nextState.turn !== state.turn + 1)
-      return { ok: false, message: 'Solution crosses a wall or skips a tile.' };
+      return {
+        ok: false,
+        message: 'Solution makes a blocked or non-adjacent move.',
+      };
     if (nextState.status === 'caught')
       return {
         ok: false,
