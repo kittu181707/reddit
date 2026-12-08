@@ -219,7 +219,10 @@ export function MissionBriefing({
           <span>Escape</span>
         </li>
       </ol>
-      <section aria-labelledby={contentsHeading} className="mb-4">
+      <section
+        aria-labelledby={contentsHeading}
+        className="briefing-inventory mb-4"
+      >
         <h3
           id={contentsHeading}
           className="mb-2 text-sm font-semibold text-[#fff1df]"
@@ -256,7 +259,7 @@ export function MissionBriefing({
         Use arrow keys or tap adjacent tiles. Tap your own tile or press Space
         to wait a turn.
       </p>
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex shrink-0 gap-2">
         <button
           type="button"
           className="px-btn min-h-11 flex-1 px-3 text-sm"

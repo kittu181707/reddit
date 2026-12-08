@@ -670,6 +670,21 @@
   backdrop-filter: blur(3px);
 }
 
+.mission-briefing[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.briefing-inventory {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.briefing-inventory h3 {
+  flex: none;
+}
+
 .briefing-step {
   display: grid;
   justify-items: center;
@@ -690,10 +705,18 @@
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 6px;
   max-height: min(38dvh, 15rem);
+  min-height: 0;
   overflow-y: auto;
   padding: 2px;
   overscroll-behavior: contain;
   scrollbar-color: #805f91 #160e1d;
+}
+
+@media (max-height: 560px) {
+  .briefing-step svg {
+    width: 36px;
+    height: 36px;
+  }
 }
 
 .briefing-contents:focus-visible {
