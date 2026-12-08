@@ -58,7 +58,7 @@ export const DAILY_VAULT_RULES = {
   maxHazardDensity: 0.24,
 } as const;
 
-export const PLAYER_VAULT_RULES = {
+export const LEGACY_VAULT_RULES = {
   parMin: 12,
   parMax: 28,
   maxOptimalSolutions: 3,
@@ -241,7 +241,7 @@ export function shortestFromState(
 function countRoutes(
   floor: ReturnType<typeof asFloor>,
   par: number,
-  rules: typeof DAILY_VAULT_RULES | typeof PLAYER_VAULT_RULES
+  rules: typeof DAILY_VAULT_RULES | typeof LEGACY_VAULT_RULES
 ): { optimal: number; near: number; overflow: boolean } {
   const lastTurn = par + rules.nearOptimalWindow;
   const canFinishCache = new Map<string, boolean>();
@@ -375,7 +375,7 @@ export function difficultyFor(
 export function analyzeVault(
   layout: VaultLayout,
   rules:
-    typeof DAILY_VAULT_RULES | typeof PLAYER_VAULT_RULES = DAILY_VAULT_RULES
+    typeof DAILY_VAULT_RULES | typeof LEGACY_VAULT_RULES = DAILY_VAULT_RULES
 ): VaultMetrics {
   const floor = asFloor(layout);
   const period = computeHazardPeriod(floor);
@@ -446,33 +446,23 @@ export function analyzeVault(
   };
 }
 
-export function validateVaultForPublish(layout: VaultLayout): {
-  ok: boolean;
-  message: string;
-  metrics: VaultMetrics;
-} {
-  const metrics = analyzeVault(layout, PLAYER_VAULT_RULES);
-  if (!metrics.solvable)
-    return {
-      ok: false,
-      message: metrics.reason ?? 'Vault has no verified escape.',
-      metrics,
-    };
-  if (!metrics.counted || !metrics.difficulty)
-    return {
-      ok: false,
-      message: metrics.reason ?? 'Vault does not meet the fair-play bounds.',
-      metrics,
-    };
-  if (metrics.difficulty === 'Easy')
-    return {
-      ok: false,
-      message: 'Player vaults must rate Medium or higher.',
-      metrics,
-    };
-  if (metrics.bestInputs.length === 0)
-    return { ok: false, message: 'Vault has no verified escape.', metrics };
-  return { ok: true, message: 'Vault verified.', metrics };
+export type PlayerVaultRating = { par: number; difficulty: Difficulty };
+
+export function ratePlayerVault(
+  layout: VaultLayout,
+  provenMoves: number
+): PlayerVaultRating {
+  const start = createInitialPlayState(asFloor(layout));
+  // A replayed escape is an upper bound. Rate the shortest safe route so
+  // extra waits or detours in the creator's proof cannot raise the rating.
+  const par =
+    shortestFromState(layout, start, provenMoves)?.turns ?? provenMoves;
+  const difficulty = par >= 22 ? 'Brutal' : par >= 16 ? 'Hard' : 'Medium';
+  return { par, difficulty };
+}
+
+export function vaultDifficultyStars(difficulty: Difficulty): 3 | 4 | 5 {
+  return difficulty === 'Brutal' ? 5 : difficulty === 'Hard' ? 4 : 3;
 }
 
 function transformPoint(p: Point, orientation: number): Point {
@@ -925,7 +915,7 @@ let lesson: { race: RaceVault; training: TrainingVault } | undefined;
 export function trainingVault(): { race: RaceVault; training: TrainingVault } {
   if (lesson) return lesson;
   const layout = trainingLayout();
-  const metrics = analyzeVault(layout, PLAYER_VAULT_RULES);
+  const metrics = analyzeVault(layout, LEGACY_VAULT_RULES);
   const firstStep = metrics.bestInputs[0] ?? layout.start;
   const race: RaceVault = {
     dayKey: 'training',

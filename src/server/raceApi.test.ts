@@ -13,10 +13,12 @@ import {
   vaultContents,
 } from '../shared/layout';
 import {
+  analyzeVault,
+  LEGACY_VAULT_RULES,
   RACE_RULES,
   raceRankKey,
   trainingVault,
-  validateVaultForPublish,
+  vaultDifficultyStars,
 } from '../shared/race';
 import { vaultForDay } from '../shared/schedule';
 import { readStored, storeKeys, type StoredAttempt } from './communityStore';
@@ -399,19 +401,6 @@ void test('any signed-in player can build immediately; publication still needs a
     (await publish({ ...PUBLISH, solution: PROOF.slice(1) })).status,
     400
   );
-  const easy = {
-    ...emptyLayout(),
-    start: { x: 0, y: 0 },
-    loot: { x: 1, y: 0 },
-    exit: { x: 2, y: 0 },
-  };
-  const rejected = await publish({
-    ...PUBLISH,
-    layout: easy,
-    solution: [easy.loot, easy.exit],
-  });
-  assert.equal(rejected.status, 400);
-  assert.match(String(rejected.body.message), /too short/i);
   const custom = { ...PUBLISH, title: '  Café  Circuit #7  ' };
   const draft = await harness.call('POST', '/api/draft', {
     ...custom,
@@ -425,6 +414,73 @@ void test('any signed-in player can build immediately; publication still needs a
   assert.equal((await publish(PUBLISH)).status, 409);
   harness.as(user(2));
   assert.equal((await publish(PUBLISH)).status, 409);
+});
+
+void test('player vaults publish with three to five stars after a valid escape, regardless of route counts', async () => {
+  const harness = createHarness();
+  const easy = {
+    ...emptyLayout(),
+    start: { x: 0, y: 0 },
+    loot: { x: 1, y: 0 },
+    exit: { x: 2, y: 0 },
+  };
+  const open = { ...emptyLayout(), loot: { x: 7, y: 0 }, exit: { x: 5, y: 0 } };
+  const longer = { ...open, exit: { x: 0, y: 1 } };
+  const toDiamond = [
+    ...Array.from({ length: 7 }, (_, i) => ({ x: i + 1, y: 7 })),
+    ...Array.from({ length: 7 }, (_, i) => ({ x: 7, y: 6 - i })),
+  ];
+  assert.match(
+    analyzeVault(open, LEGACY_VAULT_RULES).reason ?? '',
+    /too many/i
+  );
+
+  const cases = [
+    {
+      layout: easy,
+      solution: [
+        ...Array.from({ length: 24 }, () => easy.start),
+        easy.loot,
+        easy.exit,
+      ],
+      par: 2,
+      stars: 3,
+    },
+    {
+      layout: open,
+      solution: [...toDiamond, { x: 6, y: 0 }, open.exit],
+      par: 16,
+      stars: 4,
+    },
+    {
+      layout: longer,
+      solution: [
+        ...toDiamond,
+        ...Array.from({ length: 7 }, (_, i) => ({ x: 6 - i, y: 0 })),
+        longer.exit,
+      ],
+      par: 22,
+      stars: 5,
+    },
+  ];
+  for (const [i, { layout, solution, par, stars }] of cases.entries()) {
+    harness.as(user(i + 1));
+    const published = await harness.call('POST', '/api/vaults', {
+      title: 'Open Vault',
+      layout,
+      solution,
+    });
+    assert.equal(published.status, 201, String(published.body.message));
+    const vault = record(published.body.vault);
+    assert.equal(vault.par, par);
+    const { difficulty } = vault;
+    assert.ok(
+      difficulty === 'Medium' ||
+        difficulty === 'Hard' ||
+        difficulty === 'Brutal'
+    );
+    assert.equal(vaultDifficultyStars(difficulty), stars);
+  }
 });
 
 void test('Chase lists only player vaults and searches published creators by Reddit username', async () => {
@@ -531,10 +587,9 @@ void test('all ten Crew blueprints pass the player builder limits and replay the
     const parsed = parseLayout(vault.layout);
     assert.equal(parsed.ok, true, vault.id);
     assert.ok(parsed.ok);
-    const verified = validateVaultForPublish(parsed.layout);
-    assert.equal(verified.ok, true, vault.id);
-    assert.equal(verified.metrics.par, vault.par);
-    assert.equal(verified.metrics.difficulty, vault.difficulty);
+    const metrics = analyzeVault(parsed.layout, LEGACY_VAULT_RULES);
+    assert.equal(metrics.par, vault.par);
+    assert.equal(metrics.difficulty, vault.difficulty);
     assert.equal(
       validateSolution(parsed.layout, vault.solution).ok,
       true,

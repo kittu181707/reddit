@@ -28,9 +28,9 @@ import {
   formatShareLine,
   layoutHash,
   raceRankKey,
+  ratePlayerVault,
   shortestFromState,
   trainingVault,
-  validateVaultForPublish,
   type Difficulty,
   type RaceVault,
 } from '../../shared/race';
@@ -1476,9 +1476,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       throw new CommunityError(parsed.ok ? VAULT_TITLE_HELP : parsed.message);
     const proof = validateSolution(parsed.layout, raw.solution);
     if (!proof.ok) throw new CommunityError(proof.message);
-    const bounds = validateVaultForPublish(parsed.layout);
-    if (!bounds.ok || !bounds.metrics.difficulty)
-      throw new CommunityError(bounds.message);
+    const rating = ratePlayerVault(parsed.layout, proof.state.turn);
     const hash = layoutHash(parsed.layout);
     const id = `v_${day}_${viewer.id}`;
     const builtKey = k.dayBuilt(day, viewer.id);
@@ -1490,13 +1488,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       author: viewer,
       publishedAt: deps.now(),
       dayKey: day,
-      difficulty: bounds.metrics.difficulty,
-      par: bounds.metrics.par ?? proof.state.turn,
-      metrics: {
-        optimalSolutions: bounds.metrics.optimalSolutions,
-        nearOptimalSolutions: bounds.metrics.nearOptimalSolutions,
-        decoyBranches: bounds.metrics.decoyBranches,
-      },
+      ...rating,
       solution: proof.actions,
       solutionRoute: proof.state.route,
       isCrew: false,
@@ -1542,13 +1534,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     const response: PublishVaultResponse = {
       vault: publishedView(vault, vault.publishedAt, 0, 0),
       message: 'Vault published for 72 hours of raids.',
-      metrics: {
-        par: vault.par,
-        difficulty: vault.difficulty,
-        optimalSolutions: vault.metrics.optimalSolutions,
-        nearOptimalSolutions: vault.metrics.nearOptimalSolutions,
-        decoyBranches: vault.metrics.decoyBranches,
-      },
+      metrics: rating,
     };
     return c.json(response, 201);
   });

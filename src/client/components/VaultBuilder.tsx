@@ -22,10 +22,11 @@ import {
   stepFloor,
   type PlayState,
 } from '../../shared/engine';
-import { validateVaultForPublish } from '../../shared/race';
+import { ratePlayerVault } from '../../shared/race';
 import type { BuilderDraft } from '../../shared/raceApi';
 import type { Direction, GuardFrame, Point } from '../../shared/types';
 import { sound } from '../audio';
+import { DifficultyStars } from './DifficultyStars';
 import { MissionBriefing } from './MissionBriefing';
 import { VaultBoard } from './VaultBoard';
 
@@ -172,14 +173,12 @@ export const VaultBuilder = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const moveFrom = useRef<Point | null>(null);
   const floor = useMemo(() => asFloor(layout, title), [layout, title]);
-  const validation = useMemo(() => {
-    const parsed = parseLayout(layout);
-    return {
-      parsed,
-      verified: parsed.ok ? validateVaultForPublish(parsed.layout) : null,
-    };
-  }, [layout]);
-  const { parsed, verified } = validation;
+  const parsed = useMemo(() => parseLayout(layout), [layout]);
+  const rating = useMemo(
+    () =>
+      proof && parsed.ok ? ratePlayerVault(parsed.layout, proof.length) : null,
+    [parsed, proof]
+  );
 
   const editLayout = (next: VaultLayout) => {
     setHistory((prev) => [...prev.slice(-29), layout]);
@@ -215,7 +214,12 @@ export const VaultBuilder = ({
   };
   const act = useCallback(
     (point: Point) => {
-      if (!testState || testState.status !== 'playing') return;
+      if (
+        !testState ||
+        testState.status !== 'playing' ||
+        testState.turn >= VAULT_LIMITS.actions
+      )
+        return;
       const result = stepFloor(asFloor(layout), testState, point);
       if (result.nextState.turn === testState.turn) return;
       setTestState(result.nextState);
@@ -228,6 +232,8 @@ export const VaultBuilder = ({
         setMessage(
           'Caught in playtest. Adjust your timing or edit the layout.'
         );
+      } else if (result.nextState.turn === VAULT_LIMITS.actions) {
+        setMessage('Playtest reached 200 moves. Retry to record an escape.');
       } else if (result.event === 'loot') sound.playLoot();
       else if (result.event === 'vent') sound.playVent();
       else if (result.event === 'wait') sound.playWait();
@@ -589,7 +595,11 @@ export const VaultBuilder = ({
         status={testState?.status ?? 'playing'}
         caughtBy={testState?.caughtBy}
         editorMode={!testState}
-        interactive={!busy && !briefing}
+        interactive={
+          !busy &&
+          !briefing &&
+          (testState === null || testState.turn < VAULT_LIMITS.actions)
+        }
         selectedSlot={selected ?? ventStart}
         highlightSlots={
           selected ? [selected] : ventStart ? [ventStart] : undefined
@@ -883,13 +893,9 @@ export const VaultBuilder = ({
         </button>
       </div>
       {!parsed.ok && <p className="text-sm text-[#fb997f]">{parsed.message}</p>}
-      {verified && (
-        <p
-          className={`text-sm ${verified.ok ? 'text-[#99f6e4]' : 'text-[#fb997f]'}`}
-        >
-          {verified.ok
-            ? `${verified.metrics.difficulty} · PAR ${verified.metrics.par} · Ready for an escape proof`
-            : verified.message}
+      {rating && (
+        <p className="flex items-center justify-center gap-2 text-sm text-[#d9cede]">
+          Difficulty <DifficultyStars difficulty={rating.difficulty} />
         </p>
       )}
       <button
@@ -898,17 +904,17 @@ export const VaultBuilder = ({
           !canPublish ||
           !validTitle ||
           !proof ||
-          !verified?.ok ||
+          !parsed.ok ||
           busy ||
           !!ventStart ||
           patrol !== null
         }
         className="px-btn px-btn--gold min-h-[46px] text-xs"
         onClick={async () => {
-          if (!proof || !validTitle) return;
+          if (!proof || !validTitle || !parsed.ok) return;
           setBusy(true);
           try {
-            await onPublish(validTitle, layout, proof);
+            await onPublish(validTitle, parsed.layout, proof);
           } catch (error) {
             setMessage(
               error instanceof Error ? error.message : 'Could not publish.'

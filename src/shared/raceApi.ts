@@ -1,6 +1,6 @@
 import type { PlayState, StepEvent } from './engine';
 import type { VaultContents, VaultLayout } from './layout';
-import type { Difficulty } from './race';
+import type { Difficulty, PlayerVaultRating } from './race';
 import type { Point } from './types';
 
 export type AttemptMode = 'race' | 'training' | 'raid';
@@ -200,13 +200,7 @@ export type HintResponse = {
 export type PublishVaultResponse = {
   vault: PublishedVaultView;
   message: string;
-  metrics: {
-    par: number;
-    difficulty: Difficulty;
-    optimalSolutions: number;
-    nearOptimalSolutions: number;
-    decoyBranches: number;
-  };
+  metrics: PlayerVaultRating;
 };
 
 export type RaidsResponse = {

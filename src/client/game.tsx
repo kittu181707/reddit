@@ -34,6 +34,7 @@ import type {
 } from '../shared/raceApi';
 import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
+import { DifficultyStars } from './components/DifficultyStars';
 import {
   MissionBriefing,
   VaultFeatureIcon,
@@ -398,7 +399,7 @@ function RaidList({
                 by u/{card.author.username}
               </p>
             </div>
-            <DifficultyChip difficulty={card.difficulty} />
+            <DifficultyStars difficulty={card.difficulty} />
           </div>
           <p className="mt-1 font-mono text-xs text-[#a8b8cc]">
             PAR {card.par} · {card.plays} plays · {card.clears} cracks
@@ -1440,9 +1441,14 @@ export const App = () => {
           >
             {init.builder.published ? (
               <div className="flex flex-col gap-1">
-                <p className="text-sm text-[#f5ebd6]">
-                  {init.builder.published.title}
-                </p>
+                <div className="flex items-start justify-between gap-2 text-sm text-[#f5ebd6]">
+                  <p className="min-w-0 break-words">
+                    {init.builder.published.title}
+                  </p>
+                  <DifficultyStars
+                    difficulty={init.builder.published.difficulty}
+                  />
+                </div>
                 <p className="font-mono text-xs text-[#a8b8cc]">
                   {init.builder.published.plays} plays ·{' '}
                   {init.builder.published.clears} cracks ·{' '}
@@ -1482,7 +1488,10 @@ export const App = () => {
                       key={published.id}
                       className="flex flex-wrap justify-between gap-2"
                     >
-                      <span>{published.title}</span>
+                      <span className="min-w-0 break-words">
+                        {published.title}
+                      </span>
+                      <DifficultyStars difficulty={published.difficulty} />
                       <span className="font-mono text-xs text-[#a8b8cc]">
                         {published.hidden
                           ? 'Hidden'

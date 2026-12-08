@@ -15,13 +15,13 @@ Police patrols and lasers advance after every move or wait. A police dog only ca
 
 ## Create and chase
 
-Any signed-in Reddit player can name and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
+Any signed-in Reddit player can name and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. The editor rates a proven vault from **3 to 5 stars** based on the shortest safe escape. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
 
 Chase shows live vaults other Reddit players published. Browse the latest unplayed vaults or search by Reddit username, with or without `u/`. Each vault tracks its three fastest real clears. A vault published today needs at least five distinct raiders today to qualify for **Vault of the Day**. Raiders can report a vault after playing it. Three distinct reports hide it. The **View Vaultline Raid Reports** moderator menu shows recent reports and hides.
 
 ## Verification
 
-Authenticated Reddit identity, attempts, drafts and standings use Devvit Redis. The server accepts one legal move at a time and replays the saved moves before awarding a result. It also replays builder proofs and rejects vaults that fall outside the Medium–Brutal validation limits.
+Authenticated Reddit identity, attempts, drafts and standings use Devvit Redis. The server accepts one legal move at a time and replays the saved moves before awarding a result. It also replays the creator's escape before publishing a player vault.
 
 Daily layouts are deterministic from the UTC date and have open side rooms and four-tile patrol loops. The solver searches location, loot status, and hazard phase together, verifies each escape, and scores candidates on PAR, misleading branches, tight timing, and few near-optimal routes. Verified layouts have PAR 16–28, at most three shortest spatial routes and 12 within four moves of PAR, at least three decoy branches, and bounded security density. Wait timings are grouped, and loops within either leg of a route are excluded. Symmetry-normalized hashes prevent duplicates; if a new layout fails verification, the last verified layout is used. Tests cover December 8–20, 2026.
 

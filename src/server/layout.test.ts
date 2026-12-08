@@ -16,9 +16,10 @@ import {
   type VaultLayout,
 } from '../shared/layout';
 import {
+  analyzeVault,
   layoutHash,
+  LEGACY_VAULT_RULES,
   trainingVault,
-  validateVaultForPublish,
 } from '../shared/race';
 import { computeHazardPeriod } from '../shared/solver';
 import type { Direction } from '../shared/types';
@@ -398,15 +399,12 @@ void test('holes always catch; mines arm on alternating entry beats', () => {
   assert.equal(stepFloor(floor, left, crossed.pos).nextState.caughtBy, 'mine');
 });
 
-void test('solver rejects an open board with too many routes near PAR', () => {
-  const bounds = validateVaultForPublish(emptyLayout());
-  assert.equal(bounds.ok, false);
-  assert.equal(bounds.metrics.par, 14);
-  assert.ok(
-    bounds.metrics.optimalSolutions > 3 ||
-      bounds.metrics.nearOptimalSolutions > 12
-  );
-  assert.match(bounds.message, /too many/i);
+void test('legacy analysis still identifies open boards with too many routes near PAR', () => {
+  const metrics = analyzeVault(emptyLayout(), LEGACY_VAULT_RULES);
+  assert.equal(metrics.difficulty, null);
+  assert.equal(metrics.par, 14);
+  assert.ok(metrics.optimalSolutions > 3 || metrics.nearOptimalSolutions > 12);
+  assert.match(metrics.reason ?? '', /too many/i);
 });
 
 void test('the solver keeps the full combined hazard cycle', () => {

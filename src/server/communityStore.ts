@@ -53,7 +53,7 @@ export type StoredRaidVault = {
   dayKey: string;
   difficulty: Difficulty;
   par: number;
-  metrics: {
+  metrics?: {
     optimalSolutions: number;
     nearOptimalSolutions: number;
     decoyBranches: number;

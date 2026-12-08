@@ -13,7 +13,12 @@ import {
   validateSolution,
 } from './layout';
 import type { VaultLayout } from './layout';
-import { layoutHash, validateVaultForPublish, type Difficulty } from './race';
+import {
+  analyzeVault,
+  layoutHash,
+  LEGACY_VAULT_RULES,
+  type Difficulty,
+} from './race';
 import type { PublicUser } from './raceApi';
 import type { Direction, Point, SecurityTile } from './types';
 
@@ -297,9 +302,16 @@ function loadCrewVaults(revised: boolean): CrewVault[] {
     );
     const proof = validateSolution(layout, recordedInputs(layout, escape));
     if (!proof.ok) throw new Error(`${id}: ${proof.message}`);
-    const { ok, message, metrics } = validateVaultForPublish(layout);
-    if (!ok || metrics.par === null || !metrics.difficulty)
-      throw new Error(`${id}: ${message}`);
+    const metrics = analyzeVault(layout, LEGACY_VAULT_RULES);
+    if (
+      !metrics.counted ||
+      metrics.par === null ||
+      !metrics.difficulty ||
+      metrics.difficulty === 'Easy'
+    )
+      throw new Error(
+        `${id}: ${metrics.reason ?? 'Crew vault falls outside its difficulty bounds.'}`
+      );
     return {
       id,
       title: PRESET_VAULT_TITLES[index]!,
