@@ -77,7 +77,7 @@ export const VaultBoard = ({
 
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
-  const characterPixel = 1.8;
+  const characterPixel = 2;
   const canMoveTo = (point: Point) =>
     status === 'playing' &&
     (!requiredStep || samePoint(requiredStep, point)) &&

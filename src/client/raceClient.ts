@@ -16,31 +16,19 @@ import type {
 import type { VaultLayout } from '../shared/layout';
 import type { Point } from '../shared/types';
 
-export function isStaticDemo(): boolean {
-  return (
-    import.meta.env.VITE_STATIC_DEMO === 'true' ||
-    (import.meta.env.DEV &&
-      new URLSearchParams(window.location.search).get('demo') === '1')
-  );
-}
+export const isLocalPreview = import.meta.env.DEV;
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
-  const response =
-    (import.meta.env.VITE_STATIC_DEMO === 'true' || import.meta.env.DEV) &&
-    isStaticDemo()
-      ? await import('./staticDemo').then(({ requestDemo }) =>
-          requestDemo(path, body)
-        )
-      : await fetch(
-          `/api${path}`,
-          body === undefined
-            ? undefined
-            : {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-              }
-        );
+  const response = await fetch(
+    `/api${path}`,
+    body === undefined
+      ? undefined
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+  );
   const data = await response.json();
   if (!response.ok) {
     const message =

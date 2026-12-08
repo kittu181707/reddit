@@ -3,16 +3,10 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { SplashResponse } from '../shared/raceApi';
-import { VaultPreview } from './components/VaultPreview';
-import { isStaticDemo, raceApi } from './raceClient';
+import { VaultScene } from './components/VaultPreview';
+import { isLocalPreview, raceApi } from './raceClient';
 
 export const Splash = () => {
-  const demo = isStaticDemo();
-  const demoLink = `./game.html${
-    new URLSearchParams(window.location.search).get('demo') === '1'
-      ? '?demo=1'
-      : ''
-  }`;
   const [data, setData] = useState<SplashResponse | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
@@ -51,13 +45,7 @@ export const Splash = () => {
         </span>
       </div>
       <div className="flex w-full max-w-md flex-col items-center gap-2">
-        <div className="pixel-frame w-28 p-1 sm:w-40">
-          {data ? (
-            <VaultPreview layout={data.vault.layout} />
-          ) : (
-            <div className="aspect-square w-full bg-[#080c14]" />
-          )}
-        </div>
+        <VaultScene layout={data?.vault.layout ?? null} />
         <div className="text-center">
           <h1 className="px-title text-3xl text-[#e6c46e]">VAULTLINE</h1>
           <p className="mt-2 text-base leading-tight">
@@ -77,10 +65,10 @@ export const Splash = () => {
         </div>
       </div>
       <div className="w-full max-w-md">
-        {demo ? (
+        {isLocalPreview ? (
           <a
             className="px-btn px-btn--gold flex min-h-[50px] w-full items-center justify-center text-sm"
-            href={demoLink}
+            href="./game.html"
           >
             Crack the vault
           </a>
@@ -98,11 +86,6 @@ export const Splash = () => {
             ? 'The live vault preview is unavailable.'
             : (data?.payoff ?? 'Loading today’s vault…')}
         </p>
-        {demo && (
-          <p className="mt-1 text-center font-mono text-xs text-[#2dd4bf]">
-            PLAYABLE DEMO · LOCAL SESSION ONLY
-          </p>
-        )}
       </div>
     </div>
   );
