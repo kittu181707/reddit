@@ -1,52 +1,68 @@
 # Vaultline — Daily Vault Race
 
-Crack today’s vault faster than anyone. Then build one nobody else can crack.
+> **Crack today’s vault faster than anyone. Then build one nobody else can crack.**
 
-Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Cyan corners mark safe steps. The Wait button, Space, or a tap on your own tile waits a turn.
+Vaultline is a turn-based heist puzzle for Reddit. Collect the diamond, make it to the exit, and see how your time stacks up. When you’re ready to switch sides, design a vault and challenge the community to crack it.
 
-Police patrols and lasers advance after every move or wait. A police dog only catches the thief if they end the turn on the same tile. Padlocks clear after you take the diamond. Follow one-way arrows and look for matching marks on connected vents. Avoid black pits and enter mines only when the lamp is green. The laser beam shows whether the tile is dangerous on the next move. The briefing lists what is in that vault. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
+![Vaultline lobby with Today’s Vault, Create Vault, and Chase a Vault](docs/screenshots/lobby.jpg)
 
-## The race clock
+## Today’s Vault
 
-- Your first ranked clear is final. The score adds up server-measured time spent in **all** attempts, including abandoned and caught runs. Time between attempts is off the clock.
-- A catch adds **10 seconds**. An optional hint adds **20 seconds**, up to three per UTC day. Each attempt closes after five minutes or at UTC rollover, whichever comes first. Reopening a saved attempt resumes its clock and position.
-- The leaderboard opens on the first verified escape. Standings sort by time including penalties, then fewer attempts, fewer moves, and earliest clear. You can see your verified rank even if you are outside the top ten.
-- Use the Dossier to copy your result or explicitly post it to the day’s thread. Result lines look like `Cracked in 41s, 2 tries`.
+Everyone gets the same 8×8 puzzle each day. A new vault opens at **00:00 UTC**. Read the mission briefing before starting the clock, then use the **arrow keys** or tap an adjacent square to move. Press **Space**, tap your own square, or use **Wait** to advance a turn.
 
-## Create and chase
+![A timed daily vault with the thief, a police patrol, a dog, vents, and a locked exit](docs/screenshots/daily-race.jpg)
 
-Any signed-in Reddit player can name and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. The editor rates a proven vault from **3 to 5 stars** based on the shortest safe escape. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
+- **Read the room.** Cyan corners mark safe next steps. Avoid the police’s lit square and the dog’s next patrol position. An empty laser tile or a mine with a green lamp is safe to enter; it stays that way while you stand on it. Match the markings on paired vents and collect the diamond to unlock the exit.
+- **Race the clock.** Your score includes time spent in every attempt. A catch adds **10 seconds**; each optional hint adds **20 seconds**, with three hints per day. You can resume a saved run before its five-minute limit or UTC rollover.
+- **Claim your first clear.** The first verified escape opens the leaderboard. Standings sort by time including penalties, then fewer attempts, fewer moves, and earliest clear. The Dossier lets you copy your result or choose to share it on the race thread.
 
-Chase shows live vaults other Reddit players published. Browse the latest unplayed vaults or search by Reddit username, with or without `u/`. Each vault tracks its three fastest real clears. A vault published today needs at least five distinct raiders today to qualify for **Vault of the Day**. Raiders can report a vault after playing it. Three distinct reports hide it. The **View Vaultline Raid Reports** moderator menu shows recent reports and hides.
+## Create Vault
 
-## Verification
+Any signed-in Reddit player can publish **one vault per UTC day**. Start with a blank board or a template, give it a name, and place walls, traps, vents, gates, and patrols. Undo and redo make it easy to try another arrangement.
 
-Authenticated Reddit identity, attempts, drafts and standings use Devvit Redis. The server accepts one legal move at a time and replays the saved moves before awarding a result. It also replays the creator's escape before publishing a player vault.
+**Prove your escape before publishing.** Play your own vault from start to finish. The server replays that route, and the editor gives the vault **3–5 difficulty stars** based on the shortest safe escape. Your solution stays private; changing the layout requires a new proof.
 
-Daily layouts are deterministic from the UTC date and have open side rooms and four-tile patrol loops. The solver searches location, loot status, and hazard phase together, verifies each escape, and scores candidates on PAR, misleading branches, tight timing, and few near-optimal routes. Verified layouts have PAR 16–28, at most three shortest spatial routes and 12 within four moves of PAR, at least three decoy branches, and bounded security density. Wait timings are grouped, and loops within either leg of a route are excluded. Symmetry-normalized hashes prevent duplicates; if a new layout fails verification, the last verified layout is used. Tests cover December 8–20, 2026.
+![The vault editor with a named layout, build tools, and a proven escape](docs/screenshots/vault-editor.jpg)
+
+## Chase a Vault
+
+Browse vaults published by other Reddit players, or search by Reddit username. Each vault stays open for **72 hours** and shows its three fastest verified clears. Chase a friend’s design, improve your time, or try to take the top spot on their board.
+
+![The Chase screen with Reddit username search and a player-created vault](docs/screenshots/chase.jpg)
+
+A vault can qualify for **Vault of the Day** after five distinct players chase it on its publication day. After playing a vault, you can report it; three distinct reports hide it for moderator review.
+
+_Screenshots are from a local preview._
+
+## How verification works
+
+Vaultline runs on **Devvit Web**, with a React client, a Hono API, and Devvit Redis. The server verifies each move, owns the race clock, and replays recorded escapes before awarding a result or publishing a player vault. Daily layouts are seeded by UTC date and solver-verified before use.
+
+## Run locally
+
+Use **Node.js 24**:
 
 ```bash
 npm ci
+npm run dev:local
+```
+
+Open [the game](http://127.0.0.1:4177/game.html) or [the Reddit feed preview](http://127.0.0.1:4177/splash.html). The local API uses in-memory storage, so progress resets on restart.
+
+```bash
 npm run test:types
 npm run lint
 npm run test:unit
 npm run build
 ```
 
-Type checks run with TypeScript 7. Type-aware ESLint still uses TypeScript 6’s JavaScript compiler API.
+## Devvit playtest
 
-## Local development
-
-Run `npm ci` and `npm run dev:local` with Node.js 24. Open `http://127.0.0.1:4177/` for the game or `/splash.html` for the feed preview. The local server uses the game’s Hono API with an in-memory Redis adapter. Frontend edits hot reload, and restarting the server resets local progress.
-
-## Private Devvit playtest
-
-Use Node.js 24 for the repository tooling. From the repo root, run:
+The app slug is `vaultline-heist`. Maintainers can playtest on `r/vaultline_heist_dev`:
 
 ```bash
 npx devvit login
-npx devvit upload
 npx devvit playtest r/vaultline_heist_dev
 ```
 
-In the test subreddit, use the moderator menu **Post Today’s Vaultline Race**, then **Pin Vaultline Race Rules** on the new post. Creating posts and adding comments require explicit actions.
+Use the moderator menu to **Post Today’s Vaultline Race**, pin the rules, or review raid reports. Posts and result comments are shared only through explicit actions in Reddit.
