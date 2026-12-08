@@ -41,7 +41,6 @@ type Brush =
   | 'dog'
   | 'shutter'
   | 'turnstile'
-  | 'plate'
   | 'hole'
   | 'mine'
   | 'ruby'
@@ -70,7 +69,6 @@ const toolbar: Array<[Brush, string]> = [
   ['dog', 'Police dog'],
   ['shutter', 'Gate'],
   ['turnstile', 'One-way'],
-  ['plate', 'Plate'],
   ['hole', 'Hole'],
   ['mine', 'Landmine'],
   ['ruby', 'Ruby'],
@@ -99,7 +97,6 @@ function templateLayout(name: string): VaultLayout {
       security: [
         { x: 5, y: 4, kind: 'shutter' },
         { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
-        { x: 3, y: 2, kind: 'plate' },
         { x: 4, y: 4, kind: 'mine', armedOn: 1 },
         { x: 2, y: 6, kind: 'hole' },
       ],
@@ -378,7 +375,7 @@ export const VaultBuilder = ({
         ...layout,
         lasers: [...layout.lasers, { ...p, period: 2, onSteps: [0] }],
       };
-    if (brush === 'plate' || brush === 'shutter' || brush === 'hole')
+    if (brush === 'shutter' || brush === 'hole')
       next = {
         ...layout,
         security: [...(layout.security ?? []), { ...p, kind: brush }],

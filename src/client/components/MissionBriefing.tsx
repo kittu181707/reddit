@@ -18,23 +18,25 @@ const featureDetails: Record<VaultFeature, { name: string; rule: string }> = {
   },
   laser: {
     name: 'Laser',
-    rule: 'A triangle means the beam will be on next turn.',
+    rule: 'A red beam means it will fire on your next move.',
   },
   vent: {
     name: 'Vent pair',
-    rule: 'Step in to exit at the grate with the same number.',
+    rule: 'Step in to exit at the grate with matching marks.',
   },
   hole: { name: 'Hole', rule: 'A black pit. Never step into it.' },
   mine: {
     name: 'Landmine',
-    rule: 'Cross on a green check. A red ! means armed.',
+    rule: 'Red light: armed. Green light: safe to step on.',
   },
-  shutter: { name: 'Gate', rule: 'The bars open after you take the diamond.' },
+  shutter: {
+    name: 'Locked gate',
+    rule: 'The lock clears after you take the diamond.',
+  },
   turnstile: {
     name: 'One-way tile',
     rule: 'Enter in the direction of the arrow.',
   },
-  plate: { name: 'Pressure plate', rule: 'Cross it without waiting on it.' },
   wall: { name: 'Wall', rule: 'Blocks movement and flashlight beams.' },
   ruby: { name: 'Ruby', rule: 'Optional loot. The diamond opens the exit.' },
 };
@@ -73,7 +75,7 @@ export function VaultFeatureIcon({
       );
       break;
     case 'exit':
-      icon = <ExitDoorArt x={32} y={32} size={58} open showLabel />;
+      icon = <ExitDoorArt x={32} y={32} size={58} open />;
       break;
     case 'wall':
       icon = (
@@ -116,7 +118,6 @@ export function VaultFeatureIcon({
             strokeWidth="4"
           />
           <path d="M12 32h40" stroke="#ffe2ca" strokeWidth="3" />
-          <path d="M24 8h16l-8 10Z" fill="#fbbf24" />
         </>
       );
       break;
@@ -234,8 +235,8 @@ export function MissionBriefing({
         )}
       </section>
       <p className="text-xs text-[#c8bdd0]">
-        Use arrow keys or tap adjacent tiles. Tap your own tile or press Space
-        to wait a turn.
+        Use arrow keys or tap adjacent tiles. Cyan corners mark safe steps.
+        Press Space or tap your own tile to wait a turn.
       </p>
       <div className="mt-4 flex shrink-0 gap-2">
         <button

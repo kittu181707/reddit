@@ -2,9 +2,9 @@
 
 Crack today’s vault faster than anyone. Then build one nobody else can crack.
 
-Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Space or a tap on your own tile waits a turn.
+Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Cyan corners mark safe steps. The Wait button, Space, or a tap on your own tile waits a turn.
 
-Police patrols and lasers advance after every move or wait. A police dog only catches the thief if they end the turn on the same tile. Gates open after you take the diamond; follow one-way arrows and cross pressure plates without waiting. Vents with matching numbers are connected. Avoid holes and enter mines only when they show a green check. The briefing lists what is in that vault. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
+Police patrols and lasers advance after every move or wait. A police dog only catches the thief if they end the turn on the same tile. Padlocks clear after you take the diamond. Follow one-way arrows and look for matching marks on connected vents. Avoid black pits and enter mines only when the lamp is green. The laser beam shows whether the tile is dangerous on the next move. The briefing lists what is in that vault. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
 
 ## The race clock
 

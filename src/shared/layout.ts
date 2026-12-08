@@ -41,19 +41,33 @@ export type VaultLayout = {
 };
 
 export type VaultFeature =
-  SecurityTile['kind'] | 'wall' | 'vent' | 'laser' | 'officer' | 'dog' | 'ruby';
+  | Exclude<SecurityTile['kind'], 'plate'>
+  | 'wall'
+  | 'vent'
+  | 'laser'
+  | 'officer'
+  | 'dog'
+  | 'ruby';
 export type VaultContents = Array<{ kind: VaultFeature; count: number }>;
+
+export function withoutPressurePlates(layout: VaultLayout): VaultLayout {
+  if (!layout.security?.some((tile) => tile.kind === 'plate')) return layout;
+  return {
+    ...layout,
+    security: layout.security.filter((tile) => tile.kind !== 'plate'),
+  };
+}
 
 export function vaultContents(layout: VaultLayout): VaultContents {
   const dogs = layout.guards.filter((guard) => guard.kind === 'dog').length;
-  const security: Record<SecurityTile['kind'], number> = {
+  const security: Record<Exclude<SecurityTile['kind'], 'plate'>, number> = {
     shutter: 0,
-    plate: 0,
     hole: 0,
     turnstile: 0,
     mine: 0,
   };
-  for (const tile of layout.security ?? []) security[tile.kind]++;
+  for (const tile of layout.security ?? [])
+    if (tile.kind !== 'plate') security[tile.kind]++;
   const contents: VaultContents = [
     { kind: 'officer', count: layout.guards.length - dogs },
     { kind: 'dog', count: dogs },
@@ -63,7 +77,6 @@ export function vaultContents(layout: VaultLayout): VaultContents {
     { kind: 'mine', count: security.mine },
     { kind: 'shutter', count: security.shutter },
     { kind: 'turnstile', count: security.turnstile },
-    { kind: 'plate', count: security.plate },
     { kind: 'wall', count: layout.walls.length },
     { kind: 'ruby', count: layout.bonus ? 1 : 0 },
   ];
@@ -130,8 +143,8 @@ export function securityLabel(tile: SecurityTile, hasLoot: boolean): string {
   if (tile.kind === 'turnstile')
     return `One-way tile · enter moving ${headings[tile.dir]}`;
   if (tile.kind === 'hole') return 'Hole · do not step here';
-  if (tile.kind === 'mine') return 'Landmine · cross on a green check';
-  return 'Pressure plate · cross without waiting';
+  if (tile.kind === 'mine') return 'Mine · enter when the light is green';
+  return 'Floor';
 }
 const keyOf = (p: Point) => `${p.x},${p.y}`;
 
@@ -190,14 +203,17 @@ export function parseLayout(
   }
   const security: SecurityTile[] = [];
   for (const tile of raw.security ?? []) {
-    if (!gridPoint(tile) || !reserve(tile))
+    if (!gridPoint(tile))
+      return bad('Each security tile needs its own free square.');
+    if (tile.kind === 'plate') continue;
+    if (!reserve(tile))
       return bad('Each security tile needs its own free square.');
     const { x, y, kind, dir, armedOn } = tile;
     if (kind === 'turnstile' && direction(dir))
       security.push({ x, y, kind, dir });
     else if (kind === 'mine' && (armedOn === 0 || armedOn === 1))
       security.push({ x, y, kind, armedOn });
-    else if (kind === 'shutter' || kind === 'plate' || kind === 'hole')
+    else if (kind === 'shutter' || kind === 'hole')
       security.push({ x, y, kind });
     else return bad('Invalid security tile or timing setting.');
   }
@@ -308,7 +324,7 @@ export function asFloor(
   layout: VaultLayout,
   title = 'Daily vault'
 ): FloorConfig {
-  return { ...layout, title };
+  return { ...withoutPressurePlates(layout), title };
 }
 export function validateSolution(
   layout: VaultLayout,

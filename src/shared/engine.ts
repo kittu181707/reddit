@@ -166,7 +166,6 @@ export function stepFloor(
   const security = floor.security?.find((tile) => samePoint(tile, landed));
   let tileCatch: PlayState['caughtBy'] = null;
   if (security?.kind === 'hole') tileCatch = 'hole';
-  if (security?.kind === 'plate' && waited) tileCatch = 'plate';
   if (security?.kind === 'mine' && !waited && isMineArmed(security, turn))
     tileCatch = 'mine';
   const caughtBy = tileCatch ?? detectHazardAt(floor, landed, turn);

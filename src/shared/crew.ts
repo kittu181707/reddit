@@ -179,52 +179,42 @@ const securityUpgrades: SecurityTile[][] = [
   [
     { x: 3, y: 4, kind: 'shutter' },
     { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
-    { x: 5, y: 2, kind: 'plate' },
   ],
   [
     { x: 5, y: 4, kind: 'shutter' },
     { x: 4, y: 0, kind: 'turnstile', dir: 'E' },
-    { x: 6, y: 2, kind: 'plate' },
   ],
   [
     { x: 6, y: 4, kind: 'shutter' },
     { x: 4, y: 0, kind: 'turnstile', dir: 'W' },
-    { x: 0, y: 4, kind: 'plate' },
   ],
   [
     { x: 6, y: 4, kind: 'shutter' },
     { x: 2, y: 0, kind: 'turnstile', dir: 'W' },
-    { x: 1, y: 4, kind: 'plate' },
   ],
   [
     { x: 4, y: 0, kind: 'shutter' },
     { x: 0, y: 5, kind: 'turnstile', dir: 'N' },
-    { x: 6, y: 2, kind: 'plate' },
   ],
   [
     { x: 7, y: 0, kind: 'shutter' },
     { x: 7, y: 5, kind: 'turnstile', dir: 'N' },
-    { x: 0, y: 3, kind: 'plate' },
   ],
   [
     { x: 2, y: 5, kind: 'shutter' },
     { x: 5, y: 0, kind: 'turnstile', dir: 'E' },
-    { x: 3, y: 2, kind: 'plate' },
   ],
   [
     { x: 7, y: 1, kind: 'shutter' },
     { x: 1, y: 6, kind: 'turnstile', dir: 'W' },
-    { x: 2, y: 2, kind: 'plate' },
   ],
   [
     { x: 6, y: 4, kind: 'shutter' },
     { x: 2, y: 0, kind: 'turnstile', dir: 'E' },
-    { x: 3, y: 2, kind: 'plate' },
   ],
   [
     { x: 7, y: 5, kind: 'shutter' },
     { x: 4, y: 0, kind: 'turnstile', dir: 'W' },
-    { x: 0, y: 3, kind: 'plate' },
   ],
 ];
 

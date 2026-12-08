@@ -29,9 +29,15 @@ void test('the Dec 8-20 launch schedule is fully verified', () => {
     );
     assert.ok(metrics.decoyBranches >= DAILY_VAULT_RULES.minDecoyBranches);
     assert.equal(metrics.difficulty, 'Brutal', row.dayKey);
+    assert.equal(
+      new Set(metrics.bestRoute.slice(0, 3).map(({ x, y }) => `${x},${y}`))
+        .size,
+      3,
+      row.dayKey
+    );
     assert.deepEqual(
       new Set(row.vault.layout.security?.map((tile) => tile.kind)),
-      new Set(['shutter', 'turnstile', 'plate', 'hole', 'mine'])
+      new Set(['shutter', 'turnstile', 'hole', 'mine'])
     );
     assert.ok(row.vault.layout.walls.length <= 32, row.dayKey);
     assert.ok(row.vault.layout.lasers.length >= 2, row.dayKey);

@@ -259,13 +259,12 @@ void test('vent travel moves the thief to the paired grate', () => {
   assert.equal(result.nextState.hasLoot, false);
 });
 
-void test('gates require the diamond, turnstiles constrain entry and plates punish waiting', () => {
+void test('gates require the diamond and turnstiles constrain entry', () => {
   const layout: VaultLayout = {
     ...tinyLayout(),
     security: [
       { x: 1, y: 2, kind: 'shutter' },
       { x: 2, y: 2, kind: 'turnstile', dir: 'E' },
-      { x: 3, y: 2, kind: 'plate' },
     ],
   };
   assert.equal(parseLayout(layout).ok, true);
@@ -285,24 +284,31 @@ void test('gates require the diamond, turnstiles constrain entry and plates puni
     y: 2,
   }).nextState;
   assert.deepEqual(throughTurnstile.pos, { x: 2, y: 2 });
-  const onPlate = stepFloor(floor, throughTurnstile, { x: 3, y: 2 }).nextState;
-  assert.equal(onPlate.status, 'playing');
-  assert.equal(
-    stepFloor(floor, onPlate, onPlate.pos).nextState.caughtBy,
-    'plate'
-  );
-  assert.equal(
-    stepFloor(floor, onPlate, { x: 4, y: 2 }).nextState.status,
-    'playing'
-  );
+});
+
+void test('retired pressure plates load as ordinary floor and drop out of new saves', () => {
+  const plate = { x: 1, y: 2, kind: 'plate' } satisfies NonNullable<
+    VaultLayout['security']
+  >[number];
+  const layout = { ...tinyLayout(), security: [plate] };
+  const parsed = parseLayout(layout);
+  assert.ok(parsed.ok);
+  assert.equal(parsed.layout.security, undefined);
+  assert.deepEqual(vaultContents(layout), []);
+  const floor = asFloor(layout);
+  const entered = stepFloor(
+    floor,
+    createInitialPlayState(floor),
+    plate
+  ).nextState;
+  assert.equal(stepFloor(floor, entered, entered.pos).event, 'wait');
 });
 
 void test('security tiles cannot overlap objects or use unknown directions', () => {
   const layout = tinyLayout();
   assert.equal(parseLayout(layout).ok, true);
   assert.equal(
-    parseLayout({ ...layout, security: [{ ...layout.loot, kind: 'plate' }] })
-      .ok,
+    parseLayout({ ...layout, security: [{ ...layout.loot, kind: 'hole' }] }).ok,
     false
   );
   assert.equal(

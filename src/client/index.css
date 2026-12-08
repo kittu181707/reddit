@@ -367,6 +367,14 @@
   transition: none;
 }
 
+.mine-lamp-armed {
+  filter: drop-shadow(0 0 5px #ff3f2d) drop-shadow(0 0 3px #ff7253);
+}
+
+.mine-lamp-safe {
+  filter: drop-shadow(0 0 3px #37d583);
+}
+
 .tile-target:hover,
 .tile-target:focus-visible {
   fill: #bbd4ff;

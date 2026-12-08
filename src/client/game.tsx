@@ -116,13 +116,12 @@ const legendLabels: Record<VaultFeature | 'diamond' | 'exit', string> = {
   exit: 'Exit · escape through the door',
   officer: 'Police · dim light shows next turn',
   dog: 'Dog · paw marks its next tile',
-  laser: 'Laser · triangle means on next turn',
-  vent: 'Vent · match the numbers',
+  laser: 'Laser · cross when the beam is off',
+  vent: 'Vent · follow matching marks',
   hole: 'Hole · never step here',
-  mine: 'Mine · enter on a green check',
-  shutter: 'Gate · opens with the diamond',
+  mine: 'Mine · cross on green',
+  shutter: 'Lock · opens with the diamond',
   turnstile: 'One-way · follow the arrow',
-  plate: 'Plate · cross without waiting',
   wall: 'Wall · blocked',
   ruby: 'Ruby · optional loot',
 };
@@ -541,6 +540,12 @@ function PlayScreen({
     RACE_RULES.MAX_HINTS_PER_DAY - (entry?.hints ?? 0)
   );
   const firstStep = state.turn === 0 ? attempt.firstStep : null;
+  const canMove =
+    !busy &&
+    !expired &&
+    attempt.status === 'active' &&
+    state.status === 'playing' &&
+    state.turn < VAULT_LIMITS.actions;
   return (
     <div className="community-shell flex flex-col gap-2 pb-4">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b-2 border-[#203348] bg-[#070c14]/95 py-2">
@@ -572,6 +577,17 @@ function PlayScreen({
           </p>
           <p>{state.turn} moves</p>
         </div>
+        <button
+          type="button"
+          className="px-btn min-h-[38px] px-2 text-xs"
+          title="Wait one turn (Space)"
+          disabled={
+            !canMove || (!!firstStep && !samePoint(firstStep, state.pos))
+          }
+          onClick={() => onMove({ delta: { x: 0, y: 0 } })}
+        >
+          Wait
+        </button>
         {mode === 'race' && (
           <button
             type="button"
@@ -617,12 +633,7 @@ function PlayScreen({
           hasBonus={state.hasBonus}
           status={state.status}
           caughtBy={state.caughtBy}
-          interactive={
-            !busy &&
-            !expired &&
-            attempt.status === 'active' &&
-            state.turn < VAULT_LIMITS.actions
-          }
+          interactive={canMove}
           requiredStep={firstStep}
           onCellTap={(target) => onMove({ target })}
           onKeyStep={(delta) => onMove({ delta })}
@@ -630,7 +641,7 @@ function PlayScreen({
       </div>
       <Legend layout={vault.layout} />
       <p className="text-center text-xs text-[#a8b8cc]">
-        Arrow keys or tap to move · Space or tap your tile to wait.
+        Cyan corners mark safe steps · Space waits one turn.
       </p>
       {expired && (
         <button
@@ -862,6 +873,10 @@ export const App = () => {
   }, [view, dayKey, offset, refresh]);
 
   useEffect(() => {
+    if (view === 'play') {
+      window.scrollTo({ top: 0 });
+      return;
+    }
     if (view !== 'lobby' || !showStandings.current) return;
     showStandings.current = false;
     document.getElementById('standings')?.scrollIntoView({ block: 'start' });

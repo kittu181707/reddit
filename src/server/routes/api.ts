@@ -19,6 +19,7 @@ import {
   VAULT_LIMITS,
   VAULT_TITLE_HELP,
   vaultContents,
+  withoutPressurePlates,
   type VaultLayout,
 } from '../../shared/layout';
 import {
@@ -158,7 +159,7 @@ function dailyView(vault: RaceVault): DailyVaultView {
     title: vault.title,
     difficulty: vault.metrics.difficulty ?? 'Hard',
     par: vault.metrics.par ?? 0,
-    layout: vault.layout,
+    layout: withoutPressurePlates(vault.layout),
   };
 }
 function trainingView(): DailyVaultView {
@@ -210,13 +211,14 @@ function replay(attempt: StoredAttempt): PlayState {
       throw new CommunityError('Saved route is not a legal vault route.');
     state = nextState;
   }
-  // Keep catches already recorded under the old adjacent-wait rule.
+  // Keep catches recorded before adjacent dog catches and pressure plates were retired.
+  const { caughtBy } = attempt.state;
   if (
     attempt.status === 'caught' &&
-    attempt.state.caughtBy === 'dog' &&
+    (caughtBy === 'dog' || caughtBy === 'plate') &&
     state.status === 'playing'
   )
-    return { ...state, status: 'caught', caughtBy: 'dog' };
+    return { ...state, status: 'caught', caughtBy };
   return state;
 }
 function resultOf(attempt: StoredAttempt) {
@@ -616,6 +618,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     trainingFirstStep: Point | null = null,
     expiresAt?: number
   ): StoredAttempt {
+    const layout = withoutPressurePlates(vault.layout);
     return {
       id: `a_${randomUUID()}`,
       mode,
@@ -626,9 +629,9 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       startedAt: deps.now(),
       expiresAt,
       status: 'active',
-      state: createInitialPlayState(asFloor(vault.layout)),
+      state: createInitialPlayState(asFloor(layout)),
       actions: [],
-      vaultLayout: vault.layout,
+      vaultLayout: layout,
       layoutTitle: vault.title,
       difficulty: vault.difficulty,
       trainingFirstStep,
@@ -918,7 +921,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       draft: draft
         ? {
             title: draft.title,
-            layout: draft.layout,
+            layout: withoutPressurePlates(draft.layout),
             updatedAt: draft.updatedAt,
           }
         : null,
@@ -1085,7 +1088,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       return c.json<BeginAttemptResponse>({
         serverNow: deps.now(),
         attempt: publicAttempt(resumed),
-        vault: { ...view, layout: resumed.vaultLayout },
+        vault: { ...view, layout: withoutPressurePlates(resumed.vaultLayout) },
         entry: entryView(await entryOf(day, viewer), null),
       });
     }
@@ -1125,7 +1128,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       return c.json<BeginAttemptResponse>({
         serverNow: deps.now(),
         attempt: publicAttempt(attempt),
-        vault: { ...view, layout: attempt.vaultLayout },
+        vault: { ...view, layout: withoutPressurePlates(attempt.vaultLayout) },
         entry: null,
       });
     }
@@ -1208,7 +1211,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
           played: true,
           contents: vaultContents(raid.layout),
         }),
-        layout: raid.layout,
+        layout: withoutPressurePlates(resumed.vaultLayout),
       },
       entry: null,
     });

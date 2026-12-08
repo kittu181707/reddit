@@ -220,6 +220,53 @@ void test('ranked moves allow waits beside a dog and keep already recorded catch
   );
 });
 
+void test('saved runs treat a retired plate as floor without undoing a recorded catch', async () => {
+  const harness = createHarness();
+  const id = await start(harness);
+  const key = storeKeys.attempt(id);
+  const stored = await readStored<StoredAttempt>(harness.memory.redis, key);
+  assert.ok(stored);
+  const tile = { x: 0, y: 6 };
+  const layout: VaultLayout = {
+    ...emptyLayout(),
+    security: [{ ...tile, kind: 'plate' }],
+  };
+  await harness.memory.redis.set(
+    key,
+    JSON.stringify({
+      ...stored,
+      vaultLayout: layout,
+      state: createInitialPlayState(asFloor(layout)),
+    })
+  );
+
+  const resumed = await harness.call('POST', '/api/begin-attempt', {
+    mode: 'race',
+  });
+  assert.equal(attemptIdOf(resumed.body), id);
+  assert.deepEqual(record(record(resumed.body.vault).layout).security, []);
+  assert.equal(
+    attemptStatus((await playRoute(harness, id, [tile, tile])).body),
+    'active'
+  );
+
+  const afterWait = await readStored<StoredAttempt>(harness.memory.redis, key);
+  assert.ok(afterWait);
+  const terminal: StoredAttempt = {
+    ...afterWait,
+    status: 'caught',
+    state: { ...afterWait.state, status: 'caught', caughtBy: 'plate' },
+    finishedAt: harness.now(),
+  };
+  await harness.memory.redis.set(key, JSON.stringify(terminal));
+  const result = await finish(harness, id);
+  assert.equal(result.body.result, 'caught');
+  assert.equal(
+    record(result.body.entry).penaltyMs,
+    RACE_RULES.CAUGHT_PENALTY_MS
+  );
+});
+
 void test('idle cap and midnight close saved runs even without a finish request', async () => {
   const harness = createHarness();
   const id = await start(harness);

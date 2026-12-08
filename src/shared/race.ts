@@ -165,13 +165,7 @@ function phaseKey(state: LiteState, period: number) {
   return `${state.pos.x},${state.pos.y},${state.hasLoot ? 1 : 0},${state.turn % period}`;
 }
 
-const moves = (pos: Point): Point[] => [
-  { x: pos.x, y: pos.y },
-  { x: pos.x + 1, y: pos.y },
-  { x: pos.x - 1, y: pos.y },
-  { x: pos.x, y: pos.y + 1 },
-  { x: pos.x, y: pos.y - 1 },
-];
+const moves = (pos: Point): Point[] => [...neighbors(pos), pos];
 
 function shortestPath(
   floor: ReturnType<typeof asFloor>,
@@ -295,7 +289,7 @@ function countRoutes(
       }
     }
 
-    for (const target of moves(state.pos).slice(1)) {
+    for (const target of neighbors(state.pos)) {
       const nextArrivals = new Map<number, LiteState>();
       for (const departure of departures.values()) {
         const { next } = stepLite(floor, departure, target);
@@ -329,7 +323,7 @@ function countDecoys(
   const routeKeys = new Set(bestRoute.map((p) => `${p.x},${p.y}`));
   let state = createInitialPlayState(floor);
   for (const input of bestInputs) {
-    for (const target of moves(state.pos).slice(1)) {
+    for (const target of neighbors(state.pos)) {
       if (routeKeys.has(`${target.x},${target.y}`)) continue;
       const result = stepFloor(floor, state, target);
       if (
@@ -359,8 +353,7 @@ export function hazardDensity(layout: VaultLayout): number {
   for (const guard of layout.guards)
     for (const frame of guard.frames) tiles.add(`${frame.x},${frame.y}`);
   for (const tile of layout.security ?? [])
-    if (tile.kind === 'plate' || tile.kind === 'hole' || tile.kind === 'mine')
-      tiles.add(pointKey(tile));
+    if (tile.kind === 'hole' || tile.kind === 'mine') tiles.add(pointKey(tile));
   return tiles.size / 64;
 }
 
@@ -787,7 +780,6 @@ function buildCandidate(random: () => number): VaultLayout | null {
   };
   const shutter = choose(path.slice(diamondIndex + 1, -1));
   const turnstile = choose(path.slice(2, diamondIndex));
-  const plate = choose(path.slice(2, -1));
   const mine = choose(path.slice(3, diamondIndex));
   const secondMine =
     choose(path.slice(diamondIndex + 1, -1)) ?? choose([...branchEnds]);
@@ -796,7 +788,6 @@ function buildCandidate(random: () => number): VaultLayout | null {
   if (
     !shutter ||
     !turnstile ||
-    !plate ||
     !mine ||
     !secondMine ||
     !firstLaser ||
@@ -845,7 +836,6 @@ function buildCandidate(random: () => number): VaultLayout | null {
         kind: 'turnstile',
         dir: directionBetween(path[path.indexOf(turnstile) - 1]!, turnstile),
       },
-      { ...plate, kind: 'plate' },
       { ...mine, kind: 'mine', armedOn: random() < 0.5 ? 0 : 1 },
       { ...secondMine, kind: 'mine', armedOn: random() < 0.5 ? 0 : 1 },
       ...holes.map((hole) => ({ ...hole, kind: 'hole' as const })),
@@ -853,6 +843,10 @@ function buildCandidate(random: () => number): VaultLayout | null {
   };
   const parsed = parseLayout(layout, { ...VAULT_LIMITS, walls: 32 });
   return parsed.ok ? parsed.layout : null;
+}
+
+function hasClearOpening(metrics: VaultMetrics): boolean {
+  return new Set(metrics.bestRoute.slice(0, 3).map(pointKey)).size === 3;
 }
 
 export function generateDailyVault(dayKey: string, salt = 0): RaceVault | null {
@@ -868,18 +862,13 @@ export function generateDailyVault(dayKey: string, salt = 0): RaceVault | null {
       continue;
     if (metrics.difficulty !== 'Hard' && metrics.difficulty !== 'Brutal')
       continue;
-    // Compare proven routes instead of assuming that putting down more walls
-    // makes a vault harder. Waiting is required for some hazards; misleading
-    // branches and few near-PAR routes make those timing decisions matter.
+    // Give racers room to start moving before they have to time any waits.
+    if (!hasClearOpening(metrics)) continue;
     verified++;
-    const waits = metrics.bestRoute.filter(
-      (tile, i) => i > 0 && samePoint(tile, metrics.bestRoute[i - 1]!)
-    ).length;
     const score =
       (metrics.difficulty === 'Brutal' ? 100 : 0) +
       metrics.par * 4 +
       metrics.decoyBranches * 5 +
-      waits * 3 -
       metrics.nearOptimalSolutions * 2;
     if (best && score <= best.score) continue;
     const vault: RaceVault = {
@@ -915,7 +904,6 @@ function trainingLayout(): VaultLayout {
     security: [
       { x: 7, y: 2, kind: 'shutter' },
       { x: 3, y: 6, kind: 'turnstile', dir: 'N' },
-      { x: 6, y: 4, kind: 'plate' },
     ],
     guards: [
       {
@@ -998,6 +986,7 @@ export function formatShareLine(ms: number, attempts: number): string {
 export function validateDailyMetrics(vault: RaceVault): string | null {
   const metrics = vault.metrics;
   if (!metrics.solvable || metrics.par === null) return 'unsolvable';
+  if (!hasClearOpening(metrics)) return 'opening needs a wait or backtrack';
   if (metrics.par < DAILY_VAULT_RULES.parMin) return 'par too low';
   if (metrics.par > DAILY_VAULT_RULES.parMax) return 'par too high';
   if (metrics.optimalSolutions > DAILY_VAULT_RULES.maxOptimalSolutions)

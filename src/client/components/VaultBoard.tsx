@@ -8,6 +8,7 @@ import {
   isMineArmed,
   isWall,
   samePoint,
+  stepFloor,
   type PlayState,
 } from '../../shared/engine';
 import { securityLabel } from '../../shared/layout';
@@ -100,6 +101,17 @@ export const VaultBoard = ({
   const actorPosition = (point: Point) =>
     `translate(${cx(point.x)}px, ${cy(point.y)}px)`;
   const previousPlayer = playerRoute?.at(-2);
+  const hazardTurn = status === 'playing' ? turn + 1 : turn;
+  const previewState: PlayState = {
+    pos: playerPos,
+    turn,
+    hasLoot,
+    hasBonus,
+    status,
+    caughtBy: caughtBy ?? null,
+    route: [],
+    inputs: [],
+  };
   const ventJump =
     previousPlayer &&
     Math.abs(previousPlayer.x - playerPos.x) +
@@ -213,10 +225,10 @@ export const VaultBoard = ({
   }
   glowSpots.push({
     key: 'exit',
-    color: hasLoot ? 'green' : 'pink',
+    color: 'green',
     x: cx(floor.exit.x),
     y: cy(floor.exit.y) + 8,
-    r: 28,
+    r: hasLoot ? 34 : 18,
   });
   for (const [i, v] of floor.vents.entries()) {
     glowSpots.push({
@@ -296,12 +308,12 @@ export const VaultBoard = ({
     if (guard) return 'Police · avoid the flashlight';
     if (isWall(floor, point)) return 'Wall · blocked';
     if (security?.kind === 'mine')
-      return isMineArmed(security, turn + 1)
-        ? 'Landmine · armed next turn. Wait or use another route.'
-        : 'Landmine · disarmed next turn. Safe to cross if the patrol is clear.';
+      return isMineArmed(security, hazardTurn)
+        ? 'Mine · red light, armed'
+        : 'Mine · green light, disarmed';
     if (security) return securityLabel(security, hasLoot);
     if (laser)
-      return isLaserActive(laser, turn + 1)
+      return isLaserActive(laser, hazardTurn)
         ? 'Laser · active next turn'
         : 'Laser · off next turn';
     if (samePoint(floor.loot, point) && !hasLoot)
@@ -314,7 +326,7 @@ export const VaultBoard = ({
       ({ a, b }) => samePoint(a, point) || samePoint(b, point)
     );
     if (vent >= 0)
-      return `Vent ${vent + 1} · travel to the grate with the same number`;
+      return `Vent ${vent + 1} · travel to the grate with matching marks`;
     const approaching = nextPatrols.find(({ frame }) =>
       samePoint(frame, point)
     );
@@ -687,7 +699,11 @@ export const VaultBoard = ({
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
               const wall = isWall(floor, p);
-              const canReach = !editorMode && canMoveTo(p);
+              const safeStep =
+                interactive &&
+                !editorMode &&
+                canMoveTo(p) &&
+                stepFloor(floor, previewState, p).nextState.status !== 'caught';
               const isWaitTile = samePoint(playerPos, p);
               const isSlot = slotSet.has(`${x},${y}`);
               const isSelectedSlot =
@@ -878,12 +894,12 @@ export const VaultBoard = ({
                     </g>
                   )}
 
-                  {/* Glowing Cyan Pixel Corner Brackets on Reachable Moves */}
-                  {canReach &&
+                  {/* Mark safe next steps, including the far end of a vent. */}
+                  {safeStep &&
                     !isWaitTile &&
                     !highlightSlots &&
                     !editorMode && (
-                      <g className="vault-reach">
+                      <g className="vault-reach" data-safe-step={`${x},${y}`}>
                         <rect
                           x={px + 4}
                           y={py + 4}
@@ -1037,7 +1053,7 @@ export const VaultBoard = ({
                     )}
 
                   {/* Wait-1-Turn Footing Box */}
-                  {canReach && isWaitTile && !highlightSlots && !editorMode && (
+                  {safeStep && isWaitTile && !highlightSlots && !editorMode && (
                     <rect
                       x={px + 6}
                       y={py + 6}
@@ -1188,15 +1204,19 @@ export const VaultBoard = ({
             )}
           </g>
 
-          {/* Pixel Lasers */}
+          {/* Show the laser state that applies to the player's next move. */}
           {floor.lasers.map((l, i) => {
-            const active = isLaserActive(l, turn);
-            const nextActive = isLaserActive(l, turn + 1);
+            const active = isLaserActive(l, hazardTurn);
             const x0 = padX + l.x * cell + 5;
             const x1 = padX + (l.x + 1) * cell - 5;
             const yMid = cy(l.y);
             return (
-              <g key={`laser-${i}`} pointerEvents="none">
+              <g
+                key={`laser-${i}`}
+                pointerEvents="none"
+                data-laser-tile={`${l.x},${l.y}`}
+                data-laser-active={active}
+              >
                 {active && (
                   <rect
                     x={padX + l.x * cell + 2}
@@ -1266,14 +1286,6 @@ export const VaultBoard = ({
                   strokeWidth={2}
                   strokeOpacity={active ? 1 : 0.45}
                 />
-                {nextActive && (
-                  <path
-                    d={`M ${cx(l.x) - 8} ${yMid - 20} h 16 l -8 10 z`}
-                    fill="#fbbf24"
-                    stroke="#451a03"
-                    strokeWidth="2"
-                  />
-                )}
               </g>
             );
           })}
@@ -1286,8 +1298,7 @@ export const VaultBoard = ({
               y={cy(tile.y)}
               size={cell}
               hasLoot={hasLoot}
-              turn={turn}
-              showLabel
+              hazardTurn={hazardTurn}
             />
           ))}
           <ExitDoorArt
@@ -1295,7 +1306,6 @@ export const VaultBoard = ({
             y={cy(floor.exit.y)}
             size={cell}
             open={hasLoot}
-            showLabel
           />
           {floor.vents.flatMap((vent, i) =>
             [vent.a, vent.b].map(({ x, y }) => (
