@@ -17,7 +17,7 @@ export function getPoliceTorchPose(
   px: number
 ) {
   const scale = px / 2;
-  const x = cx + (facing === 'W' ? -7 : 7) * px;
+  const x = cx + (facing === 'W' ? -6 : 6) * px;
   const y = cy + 6 * px;
   const d = DIR_DELTA[facing];
   return {

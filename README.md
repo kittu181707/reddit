@@ -31,6 +31,10 @@ npm run test:unit
 npm run build
 ```
 
+## Local development
+
+Run `npm ci` and `npm run dev:local` with Node.js 24. Open `http://127.0.0.1:4177/` for the game or `/splash.html` for the feed preview. The local server uses the game’s Hono API with an in-memory Redis adapter. Frontend edits hot reload, and restarting the server resets local progress.
+
 ## Private Devvit playtest
 
 Use Node.js 24 for the repository tooling. From the repo root, run:
@@ -42,5 +46,3 @@ npx devvit playtest r/vaultline_heist_dev
 ```
 
 In the test subreddit, use the moderator menu **Post Today’s Vaultline Race**, then **Pin Vaultline Race Rules** on the new post. Creating posts and adding comments require explicit actions.
-
-The [GitHub Pages demo](https://kittu181707.github.io/reddit/) runs in your browser with local progress and no shared standings or Reddit posting.

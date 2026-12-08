@@ -26,8 +26,8 @@ import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
-import { VaultPreview } from './components/VaultPreview';
-import { isStaticDemo, raceApi } from './raceClient';
+import { VaultScene } from './components/VaultPreview';
+import { isLocalPreview, raceApi } from './raceClient';
 
 type View = 'lobby' | 'play' | 'dossier' | 'builder';
 
@@ -687,7 +687,7 @@ export const App = () => {
 
   const notify = (message: string) => {
     setNotice(message);
-    if (!isStaticDemo()) showToast(message);
+    if (!isLocalPreview) showToast(message);
   };
 
   const enter = async (nextMode: AttemptMode, vaultId?: string) => {
@@ -1018,18 +1018,16 @@ export const App = () => {
         )}
 
         <section className="px-panel px-panel--gold flex flex-col gap-3 p-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="px-label text-xs text-[#e6c46e]">
                 TODAY’S VAULT · {init.dayKey}
               </p>
               <h1 className="text-2xl leading-tight">{init.vault.title}</h1>
-              <DifficultyChip difficulty={init.vault.difficulty} />
             </div>
-            <div className="pixel-frame w-24 shrink-0 p-1">
-              <VaultPreview layout={init.vault.layout} />
-            </div>
+            <DifficultyChip difficulty={init.vault.difficulty} />
           </div>
+          <VaultScene layout={init.vault.layout} />
           <div className="flex items-center justify-between font-mono text-xs text-[#a8b8cc]">
             <span>PAR {init.vault.par}</span>
             {init.leaderboard.crowdVisible && (
@@ -1250,11 +1248,6 @@ export const App = () => {
         <p className="pb-4 text-center text-sm leading-snug text-[#cfe8ff]">
           {init.payoff}
         </p>
-        {isStaticDemo() && (
-          <p className="pb-4 text-center font-mono text-xs text-[#2dd4bf]">
-            PLAYABLE DEMO · LOCAL SESSION ONLY
-          </p>
-        )}
       </div>
     </div>
   );
