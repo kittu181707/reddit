@@ -2,10 +2,8 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import {
   canStep,
   DIR_DELTA,
-  dogHearsWait,
   getGuardFrame,
   getGuardVisionTiles,
-  isAdjacentOrSame,
   isLaserActive,
   isMineArmed,
   isWall,
@@ -21,7 +19,7 @@ import type {
 } from '../../shared/types';
 import { getPoliceTorchPose } from '../policeLight';
 import { PixelSprite, HeistCharacter } from './PixelSprites';
-import { SecurityTileArt } from './SecurityTileArt';
+import { ExitDoorArt, SecurityTileArt, VentGrateArt } from './SecurityTileArt';
 import {
   DIAMOND_GRID,
   DIAMOND_PALETTE,
@@ -45,6 +43,7 @@ type VaultBoardProps = {
   requiredStep?: Point | null;
   editorMode?: boolean;
   onCellTap: (p: Point) => void;
+  onKeyStep?: (delta: Point) => void;
 };
 
 const KEY_STEPS: Partial<Record<string, Point>> = {
@@ -75,6 +74,7 @@ export const VaultBoard = ({
   requiredStep = null,
   editorMode = false,
   onCellTap,
+  onKeyStep,
 }: VaultBoardProps) => {
   // 64 = 16x16 pixel grid at 4 SVG units per game pixel
   const cell = 64;
@@ -135,12 +135,25 @@ export const VaultBoard = ({
       const delta = KEY_STEPS[event.key.toLowerCase()];
       if (!delta) return;
       event.preventDefault();
+      if (!interactive) return;
+      if (onKeyStep) {
+        onKeyStep(delta);
+        return;
+      }
       const target = { x: playerPos.x + delta.x, y: playerPos.y + delta.y };
-      if (interactive && canMoveTo(target)) onCellTap(target);
+      if (canMoveTo(target)) onCellTap(target);
     };
     window.addEventListener('keydown', moveWithKey);
     return () => window.removeEventListener('keydown', moveWithKey);
-  }, [canMoveTo, editorMode, interactive, onCellTap, playerPos, status]);
+  }, [
+    canMoveTo,
+    editorMode,
+    interactive,
+    onCellTap,
+    onKeyStep,
+    playerPos,
+    status,
+  ]);
 
   const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
 
@@ -268,6 +281,10 @@ export const VaultBoard = ({
   const nextConeGeometry = floor.guards.map((guard) =>
     guardBeam(guard, turn + 1)
   );
+  const nextPatrols = floor.guards.map((guard) => ({
+    guard,
+    frame: getGuardFrame(guard, turn + 1),
+  }));
 
   const tileLabel = (point: Point) => {
     const security = floor.security?.find((tile) => samePoint(tile, point));
@@ -275,8 +292,8 @@ export const VaultBoard = ({
     const guard = floor.guards.find((officer) =>
       samePoint(getGuardFrame(officer, turn), point)
     );
-    if (guard)
-      return `${guard.kind === 'dog' ? 'Police dog' : 'Police'} · ${new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size}-tile patrol`;
+    if (guard?.kind === 'dog') return 'Police dog · catches on the same tile';
+    if (guard) return 'Police · avoid the flashlight';
     if (isWall(floor, point)) return 'Wall · blocked';
     if (security?.kind === 'mine')
       return isMineArmed(security, turn + 1)
@@ -293,14 +310,24 @@ export const VaultBoard = ({
       return hasLoot
         ? 'Exit · ready to escape'
         : 'Exit · locked until you have the diamond';
+    const vent = floor.vents.findIndex(
+      ({ a, b }) => samePoint(a, point) || samePoint(b, point)
+    );
+    if (vent >= 0)
+      return `Vent ${vent + 1} · travel to the grate with the same number`;
+    const approaching = nextPatrols.find(({ frame }) =>
+      samePoint(frame, point)
+    );
+    if (approaching)
+      return `${approaching.guard.kind === 'dog' ? 'Police dog' : 'Police'} · moves here next turn`;
     if (
-      floor.vents.some(({ a, b }) => samePoint(a, point) || samePoint(b, point))
+      nextConeGeometry.some((beam) =>
+        beam?.visionTiles.some((tile) => samePoint(tile, point))
+      )
     )
-      return 'Vent · move to its paired grate';
+      return 'Police flashlight · shines here next turn';
     if (samePoint(floor.start, point)) return 'Start';
-    return dogHearsWait(floor, point, turn + 1)
-      ? 'Floor · a dog can hear waits here next turn'
-      : 'Floor';
+    return 'Floor';
   };
 
   return (
@@ -1020,7 +1047,6 @@ export const VaultBoard = ({
                       stroke="#fbbf24"
                       strokeOpacity="0.7"
                       strokeWidth="2"
-                      strokeDasharray="4 4"
                     />
                   )}
                 </g>
@@ -1060,81 +1086,13 @@ export const VaultBoard = ({
             ))}
           </g>
 
-          {/* Pixel Vent Conduit Links */}
-          {floor.vents.map((v, i) => (
-            <line
-              key={`vent-link-${i}`}
-              x1={cx(v.a.x)}
-              y1={cy(v.a.y)}
-              x2={cx(v.b.x)}
-              y2={cy(v.b.y)}
-              stroke="#a6adca"
-              strokeOpacity="0.38"
-              strokeWidth="2"
-              strokeDasharray="4 4"
-              className="animate-orbit-dash"
-              pointerEvents="none"
-            />
-          ))}
-
-          {/* Pixel Steel Floor Vents */}
-          {floor.vents.map((v, i) => (
-            <g key={`vent-${i}`} pointerEvents="none">
-              {[v.a, v.b].map((pt, j) => {
-                const vx = cx(pt.x);
-                const vy = cy(pt.y);
-                return (
-                  <g key={`vp-${j}`}>
-                    <rect
-                      x={vx - 18}
-                      y={vy - 14}
-                      width={36}
-                      height={28}
-                      fill="#091124"
-                    />
-                    <rect
-                      x={vx - 16}
-                      y={vy - 12}
-                      width={32}
-                      height={24}
-                      fill="#303647"
-                      stroke="#a6adca"
-                      strokeWidth="2"
-                    />
-                    <rect
-                      x={vx - 11}
-                      y={vy - 7}
-                      width={22}
-                      height={3}
-                      fill="#d6d9e6"
-                    />
-                    <rect
-                      x={vx - 11}
-                      y={vy - 1}
-                      width={22}
-                      height={3}
-                      fill="#d6d9e6"
-                    />
-                    <rect
-                      x={vx - 11}
-                      y={vy + 5}
-                      width={22}
-                      height={3}
-                      fill="#d6d9e6"
-                    />
-                  </g>
-                );
-              })}
-            </g>
-          ))}
-
-          {/* Player Route Ink Trail */}
+          {/* Only walked steps leave a trail; paired vents are marked on the grates. */}
           {playerRoute && playerRoute.length > 1 && (
             <g pointerEvents="none">
               {playerRoute.slice(0, -1).map((pt, idx) => {
                 const next = playerRoute[idx + 1]!;
-                const isJump =
-                  Math.abs(pt.x - next.x) + Math.abs(pt.y - next.y) > 1;
+                if (Math.abs(pt.x - next.x) + Math.abs(pt.y - next.y) !== 1)
+                  return null;
                 return (
                   <line
                     key={`ink-${idx}`}
@@ -1142,44 +1100,31 @@ export const VaultBoard = ({
                     y1={cy(pt.y)}
                     x2={cx(next.x)}
                     y2={cy(next.y)}
-                    stroke={isJump ? '#2dd4bf' : '#f8fafc'}
-                    strokeWidth="2.5"
-                    strokeOpacity="0.45"
-                    strokeDasharray={isJump ? '4 4' : '6 4'}
+                    stroke="#a5b3c8"
+                    strokeWidth="2"
+                    strokeOpacity="0.28"
                   />
                 );
               })}
             </g>
           )}
 
-          {(floor.security ?? []).map((tile) => (
-            <SecurityTileArt
-              key={`${tile.x},${tile.y}`}
-              tile={tile}
-              x={cx(tile.x)}
-              y={cy(tile.y)}
-              size={cell}
-              hasLoot={hasLoot}
-              turn={turn}
-            />
-          ))}
+          {editorMode &&
+            floor.guards.map((guard) => (
+              <polyline
+                key={`trace-${guard.id}`}
+                pointerEvents="none"
+                points={[...guard.frames, guard.frames[0]!]
+                  .map((tile) => `${cx(tile.x)},${cy(tile.y)}`)
+                  .join(' ')}
+                fill="none"
+                stroke="#c5b3ff"
+                strokeOpacity=".45"
+                strokeWidth="2"
+              />
+            ))}
 
-          {floor.guards.map((guard) => (
-            <polyline
-              key={`trace-${guard.id}`}
-              pointerEvents="none"
-              points={[...guard.frames, guard.frames[0]!]
-                .map((tile) => `${cx(tile.x)},${cy(tile.y)}`)
-                .join(' ')}
-              fill="none"
-              stroke="#c5b3ff"
-              strokeOpacity=".55"
-              strokeWidth="2"
-              strokeDasharray="3 5"
-            />
-          ))}
-
-          {/* Dashed light previews the police sightline after the next step. */}
+          {/* A dim torch preview shows next-turn danger without a patrol track. */}
           <g pointerEvents="none">
             {nextConeGeometry.map(
               (beam, i) =>
@@ -1192,12 +1137,8 @@ export const VaultBoard = ({
                   >
                     <polygon
                       points={beam.outer}
-                      fill="#fbbf24"
-                      fillOpacity="0.05"
-                      stroke="#f6cf7a"
-                      strokeOpacity="0.7"
-                      strokeWidth="1.5"
-                      strokeDasharray="4 4"
+                      fill="#f6bd72"
+                      fillOpacity="0.26"
                     />
                   </g>
                 )
@@ -1324,7 +1265,6 @@ export const VaultBoard = ({
                   stroke={active ? '#fff1f2' : '#94a3b8'}
                   strokeWidth={2}
                   strokeOpacity={active ? 1 : 0.45}
-                  strokeDasharray={active ? undefined : '4 4'}
                 />
                 {nextActive && (
                   <path
@@ -1338,146 +1278,36 @@ export const VaultBoard = ({
             );
           })}
 
-          {/* A recessed exit door with a neon frame and a lit floor threshold. */}
-          <g
-            pointerEvents="none"
-            transform={`translate(${cx(floor.exit.x)}, ${cy(floor.exit.y)})`}
-            className={hasLoot ? 'animate-lock-iris' : ''}
-          >
-            <rect x="-24" y="-26" width="48" height="52" fill="#080f1d" />
-            <rect
-              x="-23"
-              y="-24"
-              width="46"
-              height="48"
-              fill="none"
-              stroke={hasLoot ? '#4ade80' : '#f472b6'}
-              strokeWidth="8"
-              strokeOpacity="0.14"
+          {(floor.security ?? []).map((tile) => (
+            <SecurityTileArt
+              key={`${tile.x},${tile.y}`}
+              tile={tile}
+              x={cx(tile.x)}
+              y={cy(tile.y)}
+              size={cell}
+              hasLoot={hasLoot}
+              turn={turn}
+              showLabel
             />
-            <rect
-              x="-20"
-              y="-21"
-              width="40"
-              height="42"
-              fill={hasLoot ? '#123b32' : '#1b2940'}
-            />
-            <rect
-              x="-24"
-              y="-26"
-              width="48"
-              height="5"
-              fill={hasLoot ? '#86efac' : '#f9a8d4'}
-            />
-            <rect
-              x="-24"
-              y="-21"
-              width="4"
-              height="43"
-              fill={hasLoot ? '#4ade80' : '#ec4899'}
-            />
-            <rect
-              x="20"
-              y="-21"
-              width="4"
-              height="43"
-              fill={hasLoot ? '#4ade80' : '#ec4899'}
-            />
-            <rect
-              x="-24"
-              y="22"
-              width="48"
-              height="4"
-              fill={hasLoot ? '#bbf7d0' : '#f9a8d4'}
-            />
-            {hasLoot ? (
-              <>
-                <path d="M0 -17 L-10 -7 H-4 V3 H4 V-7 H10 Z" fill="#bbf7d0" />
-                <rect
-                  x="-14"
-                  y="6"
-                  width="28"
-                  height="2"
-                  fill="#4ade80"
-                  fillOpacity="0.6"
-                />
-              </>
-            ) : (
-              <>
-                {[-17, -10, -3, 4].map((y) => (
-                  <rect
-                    key={y}
-                    x="-16"
-                    y={y}
-                    width="32"
-                    height="3"
-                    fill="#40506b"
-                  />
-                ))}
-                <rect
-                  x="-5"
-                  y="-15"
-                  width="10"
-                  height="7"
-                  fill="#111c2d"
-                  stroke="#fbbf24"
-                  strokeWidth="2"
-                />
-                <rect x="-8" y="-9" width="16" height="12" fill="#fbbf24" />
-                <rect x="-2" y="-5" width="4" height="5" fill="#091124" />
-              </>
-            )}
-          </g>
-
-          {/* A light dashed path previews patrol movement without hazard boxes. */}
-          {floor.guards.map((g) => {
-            const cur = getGuardFrame(g, turn);
-            const nxt = getGuardFrame(g, turn + 1);
-            const nd = DIR_DELTA[nxt.dir];
-            const nperp = { x: -nd.y, y: nd.x };
-            const gx = cx(cur.x);
-            const gy = cy(cur.y);
-            const nx = cx(nxt.x);
-            const ny = cy(nxt.y);
-            const movesNext = nxt.x !== cur.x || nxt.y !== cur.y;
-            const tipX = nx + nd.x * 26;
-            const tipY = ny + nd.y * 26;
-            const base1X = nx + nd.x * 18 + nperp.x * 5;
-            const base1Y = ny + nd.y * 18 + nperp.y * 5;
-            const base2X = nx + nd.x * 18 - nperp.x * 5;
-            const base2Y = ny + nd.y * 18 - nperp.y * 5;
-
-            return (
-              <g key={`tel-${g.id}`} pointerEvents="none">
-                {movesNext && (
-                  <>
-                    <line
-                      x1={gx}
-                      y1={gy}
-                      x2={nx}
-                      y2={ny}
-                      stroke="#fbbf24"
-                      strokeOpacity="0.65"
-                      strokeWidth="2"
-                      strokeDasharray="4 3"
-                    />
-                  </>
-                )}
-                <line
-                  x1={nx}
-                  y1={ny}
-                  x2={nx + nd.x * 20}
-                  y2={ny + nd.y * 20}
-                  stroke="#fbbf24"
-                  strokeWidth="2.5"
-                />
-                <polygon
-                  points={`${tipX},${tipY} ${base1X},${base1Y} ${base2X},${base2Y}`}
-                  fill="#fbbf24"
-                />
-              </g>
-            );
-          })}
+          ))}
+          <ExitDoorArt
+            x={cx(floor.exit.x)}
+            y={cy(floor.exit.y)}
+            size={cell}
+            open={hasLoot}
+            showLabel
+          />
+          {floor.vents.flatMap((vent, i) =>
+            [vent.a, vent.b].map(({ x, y }) => (
+              <VentGrateArt
+                key={`${x},${y}`}
+                x={cx(x)}
+                y={cy(y)}
+                size={cell}
+                pair={i + 1}
+              />
+            ))
+          )}
 
           {/* Layer 2: 2.5D Painter's-Order Pixel Sprites (Walls, Gems, Police, Thief) */}
           {Array.from({ length: floor.size }).map((_, y) => (
@@ -1746,7 +1576,7 @@ export const VaultBoard = ({
               const spotted =
                 status === 'caught' &&
                 (isDog
-                  ? caughtBy === 'dog' && isAdjacentOrSame(frame, playerPos)
+                  ? caughtBy === 'dog' && samePoint(frame, playerPos)
                   : caughtBy === 'guard' &&
                     getGuardVisionTiles(floor, guard, turn).some((tile) =>
                       samePoint(tile, playerPos)
@@ -1869,6 +1699,35 @@ export const VaultBoard = ({
                 />
               )}
             </g>
+          </g>
+
+          <g pointerEvents="none">
+            {nextPatrols.map(({ guard, frame }) => {
+              if (samePoint(frame, getGuardFrame(guard, turn))) return null;
+              return guard.kind === 'dog' ? (
+                <g
+                  key={guard.id}
+                  transform={`translate(${cx(frame.x) + 17},${cy(frame.y) - 17}) scale(.85)`}
+                  fill="#e4c7fa"
+                  data-next-dog-tile={`${frame.x},${frame.y}`}
+                >
+                  <path d="M-9 6c0-5 5-10 9-10s9 5 9 10c0 5-6 3-9 3s-9 2-9-3Z" />
+                  <circle cx="-10" cy="-4" r="2.8" />
+                  <circle cx="-4" cy="-9" r="2.8" />
+                  <circle cx="4" cy="-9" r="2.8" />
+                  <circle cx="10" cy="-4" r="2.8" />
+                </g>
+              ) : (
+                <ellipse
+                  key={guard.id}
+                  cx={cx(frame.x)}
+                  cy={cy(frame.y)}
+                  rx="29"
+                  ry="25"
+                  fill={`url(#${id('glow-gold')})`}
+                />
+              );
+            })}
           </g>
 
           {/* Layer 3: Full-cell Hit Targets */}

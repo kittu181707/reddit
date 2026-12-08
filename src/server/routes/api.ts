@@ -210,6 +210,13 @@ function replay(attempt: StoredAttempt): PlayState {
       throw new CommunityError('Saved route is not a legal vault route.');
     state = nextState;
   }
+  // Keep catches already recorded under the old adjacent-wait rule.
+  if (
+    attempt.status === 'caught' &&
+    attempt.state.caughtBy === 'dog' &&
+    state.status === 'playing'
+  )
+    return { ...state, status: 'caught', caughtBy: 'dog' };
   return state;
 }
 function resultOf(attempt: StoredAttempt) {

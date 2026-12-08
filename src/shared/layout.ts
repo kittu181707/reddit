@@ -125,13 +125,13 @@ const headings: Record<Direction, string> = {
 export function securityLabel(tile: SecurityTile, hasLoot: boolean): string {
   if (tile.kind === 'shutter')
     return hasLoot
-      ? 'open diamond gate'
-      : 'diamond gate, opens after collecting the diamond';
+      ? 'Gate · open'
+      : 'Gate · opens after collecting the diamond';
   if (tile.kind === 'turnstile')
-    return `turnstile, enter moving ${headings[tile.dir]}`;
-  if (tile.kind === 'hole') return 'hole, do not step here';
-  if (tile.kind === 'mine') return 'landmine, cross on a disarmed beat';
-  return 'pressure plate, do not wait here';
+    return `One-way tile · enter moving ${headings[tile.dir]}`;
+  if (tile.kind === 'hole') return 'Hole · do not step here';
+  if (tile.kind === 'mine') return 'Landmine · cross on a green check';
+  return 'Pressure plate · cross without waiting';
 }
 const keyOf = (p: Point) => `${p.x},${p.y}`;
 
@@ -277,7 +277,7 @@ export function parseLayout(
       (g.range !== 1 || new Set(frames.map(keyOf)).size < 3)
     )
       return bad(
-        'A police dog needs at least three patrol tiles and a one-tile hearing range.'
+        'A police dog needs at least three patrol tiles and cannot use extended vision.'
       );
     for (const f of frames) occupied.add(keyOf(f));
     guards.push({

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Direction } from '../../shared/types';
 import { getPoliceTorchPose } from '../policeLight';
 import {
@@ -51,14 +52,14 @@ type PixelSpriteProps = {
   flipX?: boolean;
 };
 
-export const PixelSprite = ({
+export const PixelSprite = memo(function PixelSprite({
   grid,
   palette,
   cx,
   cy,
   px,
   flipX = false,
-}: PixelSpriteProps) => {
+}: PixelSpriteProps) {
   const height = grid.length;
   const width = grid[0]?.length ?? 0;
   const left = cx - (width * px) / 2;
@@ -80,7 +81,7 @@ export const PixelSprite = ({
       ))}
     </g>
   );
-};
+});
 
 type HeistCharacterProps = {
   kind: 'cop' | 'thief' | 'dog';
@@ -96,24 +97,28 @@ const characterArt = {
   dog: { grid: DOG_GRID, palette: DOG_PALETTE },
 };
 
-export const HeistCharacter = ({
+export const HeistCharacter = memo(function HeistCharacter({
   kind,
   facing,
   cx,
   cy,
   px,
-}: HeistCharacterProps) => (
-  <g data-actor={kind} data-facing={facing}>
-    <PixelSprite
-      {...characterArt[kind]}
-      cx={cx}
-      cy={cy}
-      px={px}
-      flipX={facing === 'W'}
-    />
-    {kind === 'cop' && <PoliceTorch facing={facing} cx={cx} cy={cy} px={px} />}
-  </g>
-);
+}: HeistCharacterProps) {
+  return (
+    <g data-actor={kind} data-facing={facing}>
+      <PixelSprite
+        {...characterArt[kind]}
+        cx={cx}
+        cy={cy}
+        px={px}
+        flipX={facing === 'W'}
+      />
+      {kind === 'cop' && (
+        <PoliceTorch facing={facing} cx={cx} cy={cy} px={px} />
+      )}
+    </g>
+  );
+});
 
 type PoliceTorchProps = Omit<HeistCharacterProps, 'kind'>;
 

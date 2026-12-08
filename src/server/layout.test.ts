@@ -99,7 +99,7 @@ void test('parseLayout accepts a fair 8x8 vault and rejects broken geometry', ()
   assert.equal(parseLayout(missing).ok, false);
 });
 
-void test('a police dog catches contact or nearby waits but has no flashlight cone', () => {
+void test('a police dog catches on its tile only; adjacent moves and waits are safe', () => {
   const layout: VaultLayout = {
     ...tinyLayout(),
     guards: [
@@ -109,7 +109,7 @@ void test('a police dog catches contact or nearby waits but has no flashlight co
         range: 1,
         frames: [
           { x: 1, y: 3, dir: 'N' },
-          { x: 1, y: 2, dir: 'W' },
+          { x: 1, y: 2, dir: 'N' },
           { x: 0, y: 2, dir: 'S' },
           { x: 0, y: 3, dir: 'E' },
         ],
@@ -124,9 +124,25 @@ void test('a police dog catches contact or nearby waits but has no flashlight co
   const floor = asFloor(parsed.layout);
   const start = createInitialPlayState(floor);
   assert.deepEqual(getGuardVisionTiles(floor, dog, 1), [{ x: 1, y: 2 }]);
-  assert.equal(stepFloor(floor, start, start.pos).nextState.caughtBy, 'dog');
+  const wait = stepFloor(floor, start, start.pos);
+  assert.equal(wait.event, 'wait');
+  assert.equal(wait.nextState.caughtBy, null);
+  const adjacent = stepFloor(floor, wait.nextState, { x: 0, y: 1 });
+  assert.equal(adjacent.event, 'step');
+  assert.equal(adjacent.nextState.caughtBy, null);
   assert.equal(
     stepFloor(floor, start, { x: 1, y: 2 }).nextState.caughtBy,
+    'dog'
+  );
+  const onPatrol = stepFloor(floor, adjacent.nextState, {
+    x: 0,
+    y: 2,
+  }).nextState;
+  const backedOff = stepFloor(floor, onPatrol, onPatrol.pos).nextState;
+  const besideAgain = stepFloor(floor, backedOff, backedOff.pos);
+  assert.equal(besideAgain.event, 'wait');
+  assert.equal(
+    stepFloor(floor, besideAgain.nextState, onPatrol.pos).nextState.caughtBy,
     'dog'
   );
   assert.equal(stepFloor(floor, start, layout.loot).event, 'loot');

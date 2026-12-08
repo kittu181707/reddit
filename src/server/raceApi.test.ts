@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crewVault, crewVaults } from '../shared/crew';
+import { createInitialPlayState } from '../shared/engine';
 import {
+  asFloor,
   emptyLayout,
   isRecord,
   parseLayout,
@@ -17,7 +19,7 @@ import {
   validateVaultForPublish,
 } from '../shared/race';
 import { vaultForDay } from '../shared/schedule';
-import { storeKeys } from './communityStore';
+import { readStored, storeKeys, type StoredAttempt } from './communityStore';
 import { postKeys } from './core/post';
 import {
   attemptIdOf,
@@ -159,6 +161,63 @@ void test('a lost connection resumes one Redis attempt; simultaneous starts and 
     '1'
   );
   assert.equal(harness.memory.activeTransactions(), 0);
+});
+
+void test('ranked moves allow waits beside a dog and keep already recorded catches', async () => {
+  const harness = createHarness();
+  const id = await start(harness);
+  const key = storeKeys.attempt(id);
+  const stored = await readStored<StoredAttempt>(harness.memory.redis, key);
+  assert.ok(stored);
+  const layout: VaultLayout = {
+    ...emptyLayout(),
+    start: { x: 1, y: 1 },
+    guards: [
+      {
+        id: 'k9',
+        kind: 'dog',
+        range: 1,
+        frames: [
+          { x: 1, y: 3, dir: 'N' },
+          { x: 1, y: 2, dir: 'W' },
+          { x: 0, y: 2, dir: 'S' },
+          { x: 0, y: 3, dir: 'E' },
+        ],
+      },
+    ],
+  };
+  await harness.memory.redis.set(
+    key,
+    JSON.stringify({
+      ...stored,
+      vaultLayout: layout,
+      state: createInitialPlayState(asFloor(layout)),
+    })
+  );
+  const wait = await harness.call('POST', '/api/attempt-move', {
+    attemptId: id,
+    turn: 0,
+    target: layout.start,
+  });
+  assert.equal(wait.status, 200);
+  assert.equal(wait.body.event, 'wait');
+  assert.equal(attemptStatus(wait.body), 'active');
+
+  const afterWait = await readStored<StoredAttempt>(harness.memory.redis, key);
+  assert.ok(afterWait);
+  const legacyCatch: StoredAttempt = {
+    ...afterWait,
+    status: 'caught',
+    state: { ...afterWait.state, status: 'caught', caughtBy: 'dog' },
+    finishedAt: harness.now(),
+  };
+  await harness.memory.redis.set(key, JSON.stringify(legacyCatch));
+  const result = await finish(harness, id);
+  assert.equal(result.body.result, 'caught');
+  assert.equal(
+    record(result.body.entry).penaltyMs,
+    RACE_RULES.CAUGHT_PENALTY_MS
+  );
 });
 
 void test('idle cap and midnight close saved runs even without a finish request', async () => {

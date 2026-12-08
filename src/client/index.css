@@ -99,27 +99,6 @@
   animation: shake 0.28s ease-in-out;
 }
 
-@keyframes lock-iris {
-  0% {
-    transform: scale(0.86);
-    opacity: 0.65;
-  }
-  55% {
-    transform: scale(1.1);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.animate-lock-iris {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: lock-iris 0.45s ease-out;
-}
-
 @keyframes caught-flare {
   0%,
   100% {
@@ -350,16 +329,6 @@
   animation: halo-pulse 2.4s ease-in-out infinite;
 }
 
-@keyframes orbit-dash {
-  to {
-    stroke-dashoffset: -28;
-  }
-}
-
-.animate-orbit-dash {
-  animation: orbit-dash 2.8s linear infinite;
-}
-
 @keyframes gem-float {
   0%,
   100% {
@@ -391,7 +360,7 @@
 }
 
 .board-character {
-  transition: transform 190ms cubic-bezier(0.22, 0.72, 0.34, 1);
+  transition: transform 95ms ease-out;
 }
 
 .board-character--warp {
@@ -402,10 +371,6 @@
 .tile-target:focus-visible {
   fill: #bbd4ff;
   fill-opacity: 0.12;
-}
-
-.mine-indicator {
-  filter: drop-shadow(0 0 4px #ff9c59);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -625,11 +590,11 @@
   padding-inline: 10px;
 }
 
-/* The board uses the full device width; its cells stay the largest tap targets. */
+/* Use the full phone width and keep all eight rows in view on shorter screens. */
 .vault-board-frame {
   width: calc(100% + 20px);
-  max-width: 620px;
-  margin-inline: -10px;
+  max-width: min(620px, max(280px, calc(100dvh - 92px)));
+  align-self: center;
 }
 
 .vault-surround.pixel-frame {
@@ -741,34 +706,6 @@
   shape-rendering: crispEdges;
 }
 
-.legend-grate,
-.legend-laser,
-.legend-beam,
-.legend-next {
-  display: inline-block;
-  flex: 0 0 14px;
-  height: 12px;
-}
-
-.legend-grate {
-  border: 1px solid #a6adca;
-  background: repeating-linear-gradient(#303647 0 2px, #d6d9e6 2px 3px);
-}
-
-.legend-laser {
-  background: repeating-linear-gradient(135deg, #f87171 0 2px, #7f1d1d 2px 5px);
-}
-
-.legend-beam {
-  clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 55%);
-  background: #fbbf24;
-}
-
-.legend-next {
-  clip-path: polygon(0 10%, 100% 10%, 50% 90%);
-  background: #fbbf24;
-}
-
 .vault-feed-row {
   display: flex;
   align-items: flex-start;
@@ -844,7 +781,6 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-shake,
   .animate-pulse,
-  .animate-lock-iris,
   .animate-caught-flare,
   .animate-alert-pop,
   .animate-blueprint-unroll,
@@ -856,7 +792,6 @@
   .animate-badge-glow,
   .vault-scan,
   .animate-halo,
-  .animate-orbit-dash,
   .animate-gem-float,
   .animate-vision-breathe {
     animation: none !important;

@@ -1,20 +1,24 @@
 import './index.css';
 import { navigateTo, showToast } from '@devvit/web/client';
 import {
+  memo,
   StrictMode,
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { createRoot } from 'react-dom/client';
-import { canStep, samePoint } from '../shared/engine';
+import { samePoint, stepFloor, type PlayState } from '../shared/engine';
 import {
   asFloor,
+  VAULT_LIMITS,
   vaultContents,
   type VaultContents,
+  type VaultFeature,
   type VaultLayout,
 } from '../shared/layout';
 import { formatRaceTime, RACE_RULES } from '../shared/race';
@@ -30,7 +34,10 @@ import type {
 } from '../shared/raceApi';
 import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
-import { MissionBriefing } from './components/MissionBriefing';
+import {
+  MissionBriefing,
+  VaultFeatureIcon,
+} from './components/MissionBriefing';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
 import { VaultScene } from './components/VaultPreview';
@@ -38,6 +45,21 @@ import { isLocalPreview, raceApi } from './raceClient';
 
 type View = 'lobby' | 'play' | 'dossier' | 'builder';
 type LobbyPanel = 'today' | 'create' | 'chase';
+type MoveInput = { target: Point } | { delta: Point };
+type PendingMove = { target: Point; predicted: PlayState };
+
+const MAX_PENDING_MOVES = 4;
+
+function matchesPrediction(actual: PlayState, predicted: PlayState): boolean {
+  return (
+    actual.turn === predicted.turn &&
+    samePoint(actual.pos, predicted.pos) &&
+    actual.hasLoot === predicted.hasLoot &&
+    actual.hasBonus === predicted.hasBonus &&
+    actual.status === predicted.status &&
+    actual.caughtBy === predicted.caughtBy
+  );
+}
 
 const missions: Array<{ id: LobbyPanel; label: string }> = [
   { id: 'today', label: 'Today’s Vault' },
@@ -89,87 +111,43 @@ function DifficultyChip({ difficulty }: { difficulty: string }) {
   );
 }
 
-function Legend({ layout }: { layout: VaultLayout }) {
-  const security = new Set(layout.security?.map((tile) => tile.kind));
+const legendLabels: Record<VaultFeature | 'diamond' | 'exit', string> = {
+  diamond: 'Diamond · collect first',
+  exit: 'Exit · escape through the door',
+  officer: 'Police · dim light shows next turn',
+  dog: 'Dog · paw marks its next tile',
+  laser: 'Laser · triangle means on next turn',
+  vent: 'Vent · match the numbers',
+  hole: 'Hole · never step here',
+  mine: 'Mine · enter on a green check',
+  shutter: 'Gate · opens with the diamond',
+  turnstile: 'One-way · follow the arrow',
+  plate: 'Plate · cross without waiting',
+  wall: 'Wall · blocked',
+  ruby: 'Ruby · optional loot',
+};
+
+const Legend = memo(function Legend({ layout }: { layout: VaultLayout }) {
+  const features = vaultContents(layout).map(({ kind }) => kind);
+  const items = [
+    'diamond',
+    'exit',
+    ...features,
+  ] satisfies (keyof typeof legendLabels)[];
   return (
-    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#a8b8cc]">
-      {layout.vents.length > 0 && (
-        <span className="flex items-center gap-2">
-          <span className="legend-grate" aria-hidden="true" />
-          Vent grate
-        </span>
-      )}
-      <span className="flex items-center gap-2">
-        <span className="legend-laser" aria-hidden="true" />
-        Laser
-      </span>
-      <span className="flex items-center gap-2">
-        <span className="legend-beam" aria-hidden="true" />
-        Guard sight
-      </span>
-      {layout.guards.some((patrol) => patrol.kind === 'dog') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#dfcafa]" aria-hidden="true">
-            ◆
-          </span>{' '}
-          Police dog · don’t wait nearby
-        </span>
-      )}
-      <span className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 rotate-45 bg-[#67e8f9]" />
-        Diamond
-      </span>
-      <span className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 border-2 border-[#86efac] bg-[#153c30]" />
-        Exit
-      </span>
-      <span className="flex items-center gap-2">
-        <span className="legend-next" aria-hidden="true" />
-        Next laser
-      </span>
-      {security.has('shutter') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#ff94cc]" aria-hidden="true">
-            ▥
-          </span>{' '}
-          Gate · opens with diamond
-        </span>
-      )}
-      {security.has('turnstile') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#8ff9eb]" aria-hidden="true">
-            ➜
-          </span>{' '}
-          Turnstile · enter with arrow
-        </span>
-      )}
-      {security.has('plate') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#ffb38a]" aria-hidden="true">
-            ▣
-          </span>{' '}
-          Plate · don’t wait here
-        </span>
-      )}
-      {security.has('hole') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#b6bde0]" aria-hidden="true">
-            ⬔
-          </span>{' '}
-          Hole · avoid
-        </span>
-      )}
-      {security.has('mine') && (
-        <span className="flex items-center gap-2">
-          <span className="text-[#ff9e80]" aria-hidden="true">
-            ✷
-          </span>{' '}
-          Mine · cross when disarmed
-        </span>
-      )}
-    </div>
+    <ul
+      aria-label="Board key"
+      className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#cfdae6]"
+    >
+      {items.map((kind) => (
+        <li key={kind} className="flex items-center gap-2">
+          <VaultFeatureIcon kind={kind} className="h-6 w-6 shrink-0" />
+          {legendLabels[kind]}
+        </li>
+      ))}
+    </ul>
   );
-}
+});
 
 function TopBar({
   init,
@@ -526,6 +504,7 @@ function PlayScreen({
   mode,
   vault,
   attempt,
+  predictedState,
   entry,
   offset,
   expired,
@@ -538,16 +517,22 @@ function PlayScreen({
   mode: AttemptMode;
   vault: DailyVaultView | RaidVaultView;
   attempt: AttemptView;
+  predictedState: PlayState | null;
   entry: InitResponse['entry'];
   offset: number;
   expired: boolean;
   busy: boolean;
   hint: string;
-  onMove: (p: Point) => void;
+  onMove: (input: MoveInput) => void;
   onHint: () => void;
   onLeave: () => void;
 }) {
-  const floor = asFloor(vault.layout, vault.title);
+  const floor = useMemo(
+    () => asFloor(vault.layout, vault.title),
+    [vault.layout, vault.title]
+  );
+  const state = predictedState ?? attempt.state;
+  const controlsBusy = busy || predictedState !== null;
   const committed =
     mode === 'race' && entry ? entry.totalMs + entry.penaltyMs : 0;
   const tries = (mode === 'race' ? (entry?.attempts ?? 0) : 0) + 1;
@@ -555,7 +540,7 @@ function PlayScreen({
     0,
     RACE_RULES.MAX_HINTS_PER_DAY - (entry?.hints ?? 0)
   );
-  const firstStep = attempt.state.turn === 0 ? attempt.firstStep : null;
+  const firstStep = state.turn === 0 ? attempt.firstStep : null;
   return (
     <div className="community-shell flex flex-col gap-2 pb-4">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b-2 border-[#203348] bg-[#070c14]/95 py-2">
@@ -563,7 +548,7 @@ function PlayScreen({
           type="button"
           className="px-btn px-2 text-sm"
           aria-label="End attempt"
-          disabled={busy}
+          disabled={controlsBusy}
           onClick={onLeave}
         >
           ←
@@ -585,7 +570,7 @@ function PlayScreen({
               ? 'unranked'
               : `${tries} ${tries === 1 ? 'try' : 'tries'}`}
           </p>
-          <p>{attempt.state.turn} moves</p>
+          <p>{state.turn} moves</p>
         </div>
         {mode === 'race' && (
           <button
@@ -593,7 +578,10 @@ function PlayScreen({
             className="px-btn min-h-[38px] px-2 text-xs"
             aria-label={`Hint (${hintsLeft} left, adds 20 seconds)`}
             disabled={
-              busy || expired || hintsLeft === 0 || attempt.status !== 'active'
+              controlsBusy ||
+              expired ||
+              hintsLeft === 0 ||
+              attempt.status !== 'active'
             }
             onClick={onHint}
           >
@@ -614,7 +602,7 @@ function PlayScreen({
         <p className="border-2 border-[#2f4d68] bg-[#0d1a29] p-2 text-sm leading-snug text-[#cfe8ff]">
           {firstStep
             ? 'Move to the highlighted tile. Practice has no timer.'
-            : attempt.state.hasLoot
+            : state.hasLoot
               ? 'Diamond secured. Reach the green exit. Watch for striped lasers and guard sightlines.'
               : 'The diamond unlocks the exit. Tap your own tile to wait one beat; the guards and lasers still advance.'}
         </p>
@@ -622,27 +610,33 @@ function PlayScreen({
       <div className="vault-board-frame">
         <VaultBoard
           floor={floor}
-          playerPos={attempt.state.pos}
-          playerRoute={attempt.state.route}
-          turn={attempt.state.turn}
-          hasLoot={attempt.state.hasLoot}
-          hasBonus={attempt.state.hasBonus}
-          status={attempt.state.status}
-          caughtBy={attempt.state.caughtBy}
-          interactive={!busy && !expired && attempt.status === 'active'}
+          playerPos={state.pos}
+          playerRoute={state.route}
+          turn={state.turn}
+          hasLoot={state.hasLoot}
+          hasBonus={state.hasBonus}
+          status={state.status}
+          caughtBy={state.caughtBy}
+          interactive={
+            !busy &&
+            !expired &&
+            attempt.status === 'active' &&
+            state.turn < VAULT_LIMITS.actions
+          }
           requiredStep={firstStep}
-          onCellTap={onMove}
+          onCellTap={(target) => onMove({ target })}
+          onKeyStep={(delta) => onMove({ delta })}
         />
       </div>
       <Legend layout={vault.layout} />
       <p className="text-center text-xs text-[#a8b8cc]">
-        Arrow keys or tap to move · Space or tap your tile to wait. Dashed
-        sightlines preview the next turn.
+        Arrow keys or tap to move · Space or tap your tile to wait.
       </p>
       {expired && (
         <button
           type="button"
           className="px-btn min-h-11 text-sm"
+          disabled={controlsBusy}
           onClick={onLeave}
         >
           Finish expired attempt
@@ -792,6 +786,7 @@ export const App = () => {
     null
   );
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
+  const [predictedState, setPredictedState] = useState<PlayState | null>(null);
   const [result, setResult] = useState<FinishAttemptResponse | null>(null);
   const [hint, setHint] = useState('');
   const [notice, setNotice] = useState('');
@@ -803,7 +798,10 @@ export const App = () => {
   const [audio, setAudio] = useState<AudioMode>(sound.mode);
   const [reporting, setReporting] = useState<string | null>(null);
   const [commented, setCommented] = useState(false);
-  const moving = useRef(false);
+  const moveQueue = useRef<{
+    confirmed: AttemptView;
+    pending: PendingMove[];
+  } | null>(null);
   const showStandings = useRef(false);
 
   const refresh = useCallback(async (quiet = false) => {
@@ -887,6 +885,7 @@ export const App = () => {
             ? await raceApi.beginTraining()
             : await raceApi.beginRaid(vaultId ?? '');
       setMode(nextMode);
+      moveQueue.current = { confirmed: response.attempt, pending: [] };
       setAttempt(response.attempt);
       setVault(response.vault);
       if (response.entry) {
@@ -921,6 +920,7 @@ export const App = () => {
   };
 
   const finish = async (id: string) => {
+    moveQueue.current = null;
     try {
       const response = await raceApi.finish(id);
       setResult(response);
@@ -947,55 +947,93 @@ export const App = () => {
     }
   };
 
-  const move = async (point: Point) => {
+  const move = async (input: MoveInput) => {
+    const queue = moveQueue.current;
     if (
-      !attempt ||
+      !queue ||
       !vault ||
       busy ||
       expired ||
-      moving.current ||
-      attempt.status !== 'active'
+      queue.pending.length >= MAX_PENDING_MOVES ||
+      queue.confirmed.status !== 'active'
     )
       return;
-    const floor = asFloor(vault.layout);
+    const state = queue.pending.at(-1)?.predicted ?? queue.confirmed.state;
+    const target =
+      'target' in input
+        ? input.target
+        : {
+            x: state.pos.x + input.delta.x,
+            y: state.pos.y + input.delta.y,
+          };
+    const firstStep = queue.confirmed.firstStep;
     if (
-      !canStep(floor, attempt.state.pos, point, attempt.state.hasLoot) ||
-      (attempt.firstStep &&
-        attempt.state.turn === 0 &&
-        !samePoint(attempt.firstStep, point))
+      state.turn >= VAULT_LIMITS.actions ||
+      (firstStep && state.turn === 0 && !samePoint(firstStep, target))
     )
       return;
-    moving.current = true;
-    setBusy(true);
+    const { nextState, event } = stepFloor(
+      asFloor(vault.layout),
+      state,
+      target
+    );
+    if (nextState === state) return;
+
+    queue.pending.push({ target, predicted: nextState });
+    setPredictedState(nextState);
+    setHint('');
+    if (event === 'loot') sound.playLoot();
+    else if (event === 'vent') sound.playVent();
+    else if (event === 'wait') sound.playWait();
+    else if (event === 'step' || event === 'bonus') sound.playStep();
+
+    // The first input drains the queue. The server receives each move in order.
+    if (queue.pending.length > 1) return;
     try {
-      const response = await raceApi.move(
-        attempt.id,
-        attempt.state.turn,
-        point
-      );
-      setAttempt(response.attempt);
-      setOffset(clockOffset(response.serverNow));
-      setHint('');
-      if (response.attempt.status === 'active') {
-        if (response.event === 'loot') sound.playLoot();
-        else if (response.event === 'vent') sound.playVent();
-        else if (response.event === 'wait') sound.playWait();
-        else if (response.event) sound.playStep();
-      } else {
-        await finish(response.attempt.id);
+      while (queue.pending.length) {
+        const next = queue.pending[0]!;
+        const response = await raceApi.move(
+          queue.confirmed.id,
+          queue.confirmed.state.turn,
+          next.target
+        );
+        queue.confirmed = response.attempt;
+        queue.pending.shift();
+        if (response.attempt.status !== 'active') {
+          setAttempt(response.attempt);
+          setPredictedState(response.attempt.state);
+          setOffset(clockOffset(response.serverNow));
+          await finish(response.attempt.id);
+          return;
+        }
+        if (!matchesPrediction(response.attempt.state, next.predicted)) {
+          // Later inputs were chosen on a different board; wait for new input.
+          queue.pending.length = 0;
+        }
+        if (!queue.pending.length) {
+          setAttempt(response.attempt);
+          setOffset(clockOffset(response.serverNow));
+        }
       }
     } catch (e) {
+      moveQueue.current = null;
       await refresh(true);
       setError(errorText(e));
       setView('lobby');
     } finally {
-      moving.current = false;
-      setBusy(false);
+      setPredictedState(null);
     }
   };
 
   const askHint = async () => {
-    if (!attempt || busy || moving.current || expired) return;
+    if (
+      !attempt ||
+      !moveQueue.current ||
+      busy ||
+      moveQueue.current.pending.length ||
+      expired
+    )
+      return;
     setBusy(true);
     try {
       const response = await raceApi.hint(attempt.id);
@@ -1129,15 +1167,17 @@ export const App = () => {
           mode={mode}
           vault={vault}
           attempt={attempt}
+          predictedState={predictedState}
           entry={init.entry}
           offset={offset}
           expired={expired}
           busy={busy}
           hint={error || hint}
-          onMove={(point) => void move(point)}
+          onMove={(input) => void move(input)}
           onHint={() => void askHint()}
           onLeave={() => {
-            if (busy || moving.current) return;
+            if (busy || !moveQueue.current || moveQueue.current.pending.length)
+              return;
             setBusy(true);
             void finish(attempt.id).finally(() => setBusy(false));
           }}
@@ -1152,7 +1192,7 @@ export const App = () => {
         <Dossier
           result={result}
           mode={mode}
-          busy={busy}
+          busy={busy || predictedState !== null}
           commented={commented}
           feedback={error || notice}
           onComment={() => void addComment()}

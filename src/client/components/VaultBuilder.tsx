@@ -69,7 +69,7 @@ const toolbar: Array<[Brush, string]> = [
   ['guard', 'Patrol'],
   ['dog', 'Police dog'],
   ['shutter', 'Gate'],
-  ['turnstile', 'Turnstile'],
+  ['turnstile', 'One-way'],
   ['plate', 'Plate'],
   ['hole', 'Hole'],
   ['mine', 'Landmine'],
@@ -724,8 +724,8 @@ export const VaultBuilder = ({
                 <>
                   {guard.kind === 'dog' ? (
                     <p className="text-sm text-[#dfcafa]">
-                      Police dog: it hears waits within one tile of its next
-                      patrol position.
+                      Police dog: it catches the thief only when they end the
+                      turn on the same tile.
                     </p>
                   ) : (
                     <label className="text-sm">

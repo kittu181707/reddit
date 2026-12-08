@@ -1,6 +1,6 @@
 import type { VaultLayout } from '../../shared/layout';
 import { HeistCharacter } from './PixelSprites';
-import { SecurityTileArt } from './SecurityTileArt';
+import { ExitDoorArt, SecurityTileArt, VentGrateArt } from './SecurityTileArt';
 
 function VaultPreview({ layout }: { layout: VaultLayout }) {
   const cell = 20;
@@ -61,11 +61,11 @@ function VaultPreview({ layout }: { layout: VaultLayout }) {
       })}
       {layout.vents.flatMap((vent, i) =>
         [vent.a, vent.b].map((p, j) => (
-          <path
+          <VentGrateArt
             key={`v-${i}-${j}`}
-            d={`M ${p.x * cell + 4} ${p.y * cell + 6} h 12 m -12 4 h 12 m -12 4 h 12`}
-            stroke="#d6d9e6"
-            strokeWidth="2"
+            x={p.x * cell + 10}
+            y={p.y * cell + 10}
+            size={cell}
           />
         ))
       )}
@@ -80,14 +80,11 @@ function VaultPreview({ layout }: { layout: VaultLayout }) {
         cy={layout.start.y * cell + 10}
         px={0.6}
       />
-      <rect
-        x={layout.exit.x * cell + 4}
-        y={layout.exit.y * cell + 4}
-        width={cell - 8}
-        height={cell - 8}
-        fill="#153c30"
-        stroke="#86efac"
-        strokeWidth="2"
+      <ExitDoorArt
+        x={layout.exit.x * cell + 10}
+        y={layout.exit.y * cell + 10}
+        size={cell}
+        open={false}
       />
     </svg>
   );

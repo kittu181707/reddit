@@ -8,21 +8,30 @@ import {
   RUBY_GRID,
   RUBY_PALETTE,
 } from './pixelData';
-import { SecurityTileArt } from './SecurityTileArt';
+import { ExitDoorArt, SecurityTileArt, VentGrateArt } from './SecurityTileArt';
 
 const featureDetails: Record<VaultFeature, { name: string; rule: string }> = {
   officer: { name: 'Police patrol', rule: 'Avoid the flashlight beam.' },
   dog: {
     name: 'Police dog',
-    rule: 'Do not wait within one tile of its next position.',
+    rule: 'Catches on the same tile only. A paw print shows its next tile.',
   },
-  laser: { name: 'Laser', rule: 'Cross when the beam is off.' },
-  vent: { name: 'Vent pair', rule: 'Step in to emerge from its paired grate.' },
-  hole: { name: 'Hole', rule: 'Never step into it.' },
-  mine: { name: 'Landmine', rule: 'Enter on a disarmed turn.' },
-  shutter: { name: 'Diamond gate', rule: 'Opens after you take the diamond.' },
+  laser: {
+    name: 'Laser',
+    rule: 'A triangle means the beam will be on next turn.',
+  },
+  vent: {
+    name: 'Vent pair',
+    rule: 'Step in to exit at the grate with the same number.',
+  },
+  hole: { name: 'Hole', rule: 'A black pit. Never step into it.' },
+  mine: {
+    name: 'Landmine',
+    rule: 'Cross on a green check. A red ! means armed.',
+  },
+  shutter: { name: 'Gate', rule: 'The bars open after you take the diamond.' },
   turnstile: {
-    name: 'Turnstile',
+    name: 'One-way tile',
     rule: 'Enter in the direction of the arrow.',
   },
   plate: { name: 'Pressure plate', rule: 'Cross it without waiting on it.' },
@@ -30,7 +39,13 @@ const featureDetails: Record<VaultFeature, { name: string; rule: string }> = {
   ruby: { name: 'Ruby', rule: 'Optional loot. The diamond opens the exit.' },
 };
 
-function FeatureSymbol({ kind }: { kind: VaultFeature }) {
+export function VaultFeatureIcon({
+  kind,
+  className,
+}: {
+  kind: VaultFeature | 'diamond' | 'exit';
+  className?: string;
+}) {
   let icon: ReactNode;
   switch (kind) {
     case 'officer':
@@ -45,16 +60,20 @@ function FeatureSymbol({ kind }: { kind: VaultFeature }) {
         />
       );
       break;
+    case 'diamond':
     case 'ruby':
       icon = (
         <PixelSprite
-          grid={RUBY_GRID}
-          palette={RUBY_PALETTE}
+          grid={kind === 'diamond' ? DIAMOND_GRID : RUBY_GRID}
+          palette={kind === 'diamond' ? DIAMOND_PALETTE : RUBY_PALETTE}
           cx={32}
           cy={32}
-          px={4}
+          px={kind === 'diamond' ? 3.4 : 4}
         />
       );
+      break;
+    case 'exit':
+      icon = <ExitDoorArt x={32} y={32} size={58} open showLabel />;
       break;
     case 'wall':
       icon = (
@@ -77,24 +96,7 @@ function FeatureSymbol({ kind }: { kind: VaultFeature }) {
       );
       break;
     case 'vent':
-      icon = (
-        <>
-          <rect
-            x="8"
-            y="10"
-            width="48"
-            height="44"
-            fill="#2e3344"
-            stroke="#a9b5c9"
-            strokeWidth="3"
-          />
-          <path
-            d="M17 21h30M17 32h30M17 43h30"
-            stroke="#c6d4e4"
-            strokeWidth="4"
-          />
-        </>
-      );
+      icon = <VentGrateArt x={32} y={32} size={60} />;
       break;
     case 'laser':
       icon = (
@@ -114,6 +116,7 @@ function FeatureSymbol({ kind }: { kind: VaultFeature }) {
             strokeWidth="4"
           />
           <path d="M12 32h40" stroke="#ffe2ca" strokeWidth="3" />
+          <path d="M24 8h16l-8 10Z" fill="#fbbf24" />
         </>
       );
       break;
@@ -131,7 +134,7 @@ function FeatureSymbol({ kind }: { kind: VaultFeature }) {
     }
   }
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true">
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
       {icon}
     </svg>
   );
@@ -186,36 +189,11 @@ export function MissionBriefing({
           <span>Thief</span>
         </li>
         <li className="briefing-step">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <PixelSprite
-              grid={DIAMOND_GRID}
-              palette={DIAMOND_PALETTE}
-              cx={32}
-              cy={31}
-              px={3.4}
-            />
-          </svg>
+          <VaultFeatureIcon kind="diamond" />
           <span>Diamond</span>
         </li>
         <li className="briefing-step">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <rect
-              x="13"
-              y="10"
-              width="38"
-              height="47"
-              rx="3"
-              fill="#193c32"
-              stroke="#92f8bf"
-              strokeWidth="3"
-            />
-            <path
-              d="M24 47V24h16v23m-13-13h10m-4-5 5 5-5 5"
-              stroke="#dcffe2"
-              strokeWidth="3"
-              fill="none"
-            />
-          </svg>
+          <VaultFeatureIcon kind="exit" />
           <span>Escape</span>
         </li>
       </ol>
@@ -237,7 +215,7 @@ export function MissionBriefing({
           >
             {contents.map(({ kind, count }) => (
               <li key={kind} data-briefing-feature={kind}>
-                <FeatureSymbol kind={kind} />
+                <VaultFeatureIcon kind={kind} />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-[#f5e9f3]">
                     {featureDetails[kind].name} ×{count}
