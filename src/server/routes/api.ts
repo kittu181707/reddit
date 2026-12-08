@@ -9,14 +9,16 @@ import {
   type PlayState,
 } from '../../shared/engine';
 import {
-  allowedTitle,
   asFloor,
   gridPoint,
   isRecord,
+  normalizeVaultTitle,
   parseLayout,
   validDay,
   validateSolution,
   VAULT_LIMITS,
+  VAULT_TITLE_HELP,
+  vaultContents,
   type VaultLayout,
 } from '../../shared/layout';
 import {
@@ -720,6 +722,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       canResume:
         attempt?.status === 'active' &&
         (publicAttempt(attempt).expiresAt ?? 0) > now,
+      contents: vaultContents(vault.layout),
     };
   }
 
@@ -1196,6 +1199,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
           top3: [],
           isOwn: false,
           played: true,
+          contents: vaultContents(raid.layout),
         }),
         layout: raid.layout,
       },
@@ -1317,11 +1321,13 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
             ? `Caught after ${attempt.state.turn} moves${entry ? ' · +10s' : ''}`
             : `Attempt ended after ${attempt.state.turn} moves`;
     const caught =
-      attempt.state.caughtBy === 'hole'
-        ? 'You fell into a hole.'
-        : attempt.state.caughtBy === 'mine'
-          ? 'You entered an armed landmine tile.'
-          : 'Security caught you.';
+      attempt.state.caughtBy === 'dog'
+        ? 'The police dog caught you.'
+        : attempt.state.caughtBy === 'hole'
+          ? 'You fell into a hole.'
+          : attempt.state.caughtBy === 'mine'
+            ? 'You entered an armed landmine tile.'
+            : 'Security caught you.';
     const message =
       result === 'cleared'
         ? attempt.mode === 'training'
@@ -1430,12 +1436,10 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     const day = utcDay(deps.now());
     if (raw.dayKey !== day)
       throw new CommunityError('The UTC day changed. Refresh to save.', 409);
-    const title = allowedTitle(raw.title);
+    const title = normalizeVaultTitle(raw.title);
     const parsed = parseLayout(raw.layout);
     if (!title || !parsed.ok)
-      throw new CommunityError(
-        parsed.ok ? 'Choose a preset vault title.' : parsed.message
-      );
+      throw new CommunityError(parsed.ok ? VAULT_TITLE_HELP : parsed.message);
     const draft = { title, layout: parsed.layout, updatedAt: deps.now() };
     const builtKey = k.dayBuilt(day, viewer.id);
     await atomic(deps.redis, [builtKey], async () => {
@@ -1460,12 +1464,10 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
         'The UTC day changed. Open today’s builder to publish.',
         409
       );
-    const title = allowedTitle(raw.title);
+    const title = normalizeVaultTitle(raw.title);
     const parsed = parseLayout(raw.layout);
     if (!title || !parsed.ok)
-      throw new CommunityError(
-        parsed.ok ? 'Choose a preset vault title.' : parsed.message
-      );
+      throw new CommunityError(parsed.ok ? VAULT_TITLE_HELP : parsed.message);
     const proof = validateSolution(parsed.layout, raw.solution);
     if (!proof.ok) throw new CommunityError(proof.message);
     const bounds = validateVaultForPublish(parsed.layout);

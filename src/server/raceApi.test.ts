@@ -8,6 +8,7 @@ import {
   PRESET_VAULT_TITLES,
   type VaultLayout,
   validateSolution,
+  vaultContents,
 } from '../shared/layout';
 import {
   RACE_RULES,
@@ -284,7 +285,10 @@ void test('any signed-in player can build immediately; publication still needs a
   assert.equal(record(init.builder).canPublishToday, true);
   assert.equal(record(init.profile).clearedDays, 0);
   assert.equal(init.trainingDone, false);
-  assert.equal((await publish({ ...PUBLISH, title: 'free text' })).status, 400);
+  assert.equal(
+    (await publish({ ...PUBLISH, title: '<b>Vault</b>' })).status,
+    400
+  );
   assert.equal(
     (await publish({ ...PUBLISH, solution: PROOF.slice(1) })).status,
     400
@@ -302,7 +306,16 @@ void test('any signed-in player can build immediately; publication still needs a
   });
   assert.equal(rejected.status, 400);
   assert.match(String(rejected.body.message), /too short/i);
-  assert.equal((await publish(PUBLISH)).status, 201);
+  const custom = { ...PUBLISH, title: '  Café  Circuit #7  ' };
+  const draft = await harness.call('POST', '/api/draft', {
+    ...custom,
+    dayKey: DAY,
+  });
+  assert.equal(draft.status, 200);
+  assert.equal(record(draft.body.draft).title, 'Café Circuit #7');
+  const published = await publish(custom);
+  assert.equal(published.status, 201);
+  assert.equal(record(published.body.vault).title, 'Café Circuit #7');
   assert.equal((await publish(PUBLISH)).status, 409);
   harness.as(user(2));
   assert.equal((await publish(PUBLISH)).status, 409);
@@ -326,6 +339,8 @@ void test('Chase lists only player vaults and searches published creators by Red
   assert.ok(Array.isArray(all) && all.length === 1);
   assert.equal(record(all[0]).id, id);
   assert.equal(record(all[0]).isCrew, false);
+  assert.deepEqual(record(all[0]).contents, vaultContents(PLAYER_LAYOUT));
+  assert.equal(Object.hasOwn(record(all[0]), 'layout'), false);
   const named = await harness.call('GET', '/api/raids?user=%2Fu%2FALPHA');
   assert.equal(named.status, 200);
   assert.ok(Array.isArray(named.body.vaults) && named.body.vaults.length === 1);

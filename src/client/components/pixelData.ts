@@ -85,6 +85,34 @@ export const THIEF_GRID: readonly string[] = [
   '..kbbb..kbbbk.',
 ];
 
+export const DOG_PALETTE: Readonly<Record<string, string>> = {
+  k: '#100e1a',
+  b: '#8f593b',
+  t: '#d8a76c',
+  w: '#ffdfab',
+  z: '#332938',
+  c: '#408fc9',
+  g: '#f0c66c',
+};
+
+export const DOG_GRID: readonly string[] = [
+  '...............k..k...',
+  '..............kbkktk..',
+  '..............kbbttk..',
+  '............kkkttttkk.',
+  '.kk.........kbttkwttkk',
+  '.kbk.......kkbttttttzk',
+  '..kbk...kkkbbttttkzzk.',
+  '...kbkkkbbbbbbtttkkk..',
+  '....kbtbtbbbbbcccck...',
+  '....kbttttbbbbbccgk...',
+  '.....ktttbbbbbbbbk....',
+  '.....kttk.kbttkbkk....',
+  '.....kttk..kkkkbkk....',
+  '.....kbtk.....kbtk....',
+  '.....kkkk.....kkkk....',
+];
+
 export const DIAMOND_PALETTE: Readonly<Record<string, string>> = {
   k: '#091124',
   W: '#ecfeff',

@@ -4,7 +4,7 @@ Crack today’s vault faster than anyone. Then build one nobody else can crack.
 
 Vaultline is a Devvit Web game for Reddit. Choose **Today’s Vault**, **Create Vault**, or **Chase a Vault**. The shared 8×8 daily vault changes at **00:00 UTC**. The mission briefing explains the goal before the clock starts: collect the diamond, then escape. Use the arrow keys or tap adjacent tiles to move. Space or a tap on your own tile waits a turn.
 
-Police patrols and lasers advance after every move or wait. Diamond gates open after you take the diamond. Enter turnstiles with their arrows, cross pressure plates without waiting, and use paired vents to move between grates. Avoid holes and enter landmine tiles only on disarmed beats. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
+Police patrols and lasers advance after every move or wait. Police dogs catch the thief on contact or if the thief waits within one tile of their next position. Gates open after you take the diamond; follow turnstile arrows and cross pressure plates without waiting. Use paired vents, avoid holes, and enter landmine tiles only on disarmed beats. The briefing lists the features present in that vault. Hover or focus a tile to check its rules and timing. Sound effects are on by default; music is opt-in.
 
 ## The race clock
 
@@ -15,7 +15,7 @@ Police patrols and lasers advance after every move or wait. Diamond gates open a
 
 ## Create and chase
 
-Any signed-in Reddit player can choose a preset title and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
+Any signed-in Reddit player can name and build one vault per UTC day. Use templates, undo, and redo in the editor. Record your own escape before publishing; editing the layout invalidates that proof. Player vaults are open to chases for **72 hours**, then archive. Your loot stays with you when anyone chases your vault.
 
 Chase shows live vaults other Reddit players published. Browse the latest unplayed vaults or search by Reddit username, with or without `u/`. Each vault tracks its three fastest real clears. A vault published today needs at least five distinct raiders today to qualify for **Vault of the Day**. Raiders can report a vault after playing it. Three distinct reports hide it. The **View Vaultline Raid Reports** moderator menu shows recent reports and hides.
 

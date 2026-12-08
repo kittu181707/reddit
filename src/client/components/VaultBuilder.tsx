@@ -2,10 +2,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   asFloor,
   emptyLayout,
+  normalizeVaultTitle,
   parseLayout,
   PRESET_VAULT_TITLES,
   securityLabel,
   VAULT_LIMITS,
+  VAULT_TITLE_HELP,
+  VAULT_TITLE_MAX,
+  vaultContents,
   type VaultLayout,
 } from '../../shared/layout';
 import {
@@ -34,6 +38,7 @@ type Brush =
   | 'vent'
   | 'laser'
   | 'guard'
+  | 'dog'
   | 'shutter'
   | 'turnstile'
   | 'plate'
@@ -62,6 +67,7 @@ const toolbar: Array<[Brush, string]> = [
   ['vent', 'Vent'],
   ['laser', 'Laser'],
   ['guard', 'Patrol'],
+  ['dog', 'Police dog'],
   ['shutter', 'Gate'],
   ['turnstile', 'Turnstile'],
   ['plate', 'Plate'],
@@ -152,6 +158,7 @@ export const VaultBuilder = ({
     draft?.layout ?? emptyLayout
   );
   const [title, setTitle] = useState(draft?.title ?? PRESET_VAULT_TITLES[0]);
+  const validTitle = normalizeVaultTitle(title);
   const [history, setHistory] = useState<VaultLayout[]>([]);
   const [redoHistory, setRedoHistory] = useState<VaultLayout[]>([]);
   const [brush, setBrush] = useState<Brush>('wall');
@@ -392,7 +399,7 @@ export const VaultBuilder = ({
           { ...p, kind: 'mine', armedOn: 1 },
         ],
       };
-    if (brush === 'guard') {
+    if (brush === 'guard' || brush === 'dog') {
       const frames = starterPatrol(
         p,
         (tile) => inBounds(tile, layout.size) && free(tile)
@@ -407,8 +414,9 @@ export const VaultBuilder = ({
           ...layout.guards,
           {
             id: `guard_${layout.guards.length + 1}`,
-            range: 2,
+            range: brush === 'dog' ? 1 : 2,
             frames,
+            ...(brush === 'dog' ? { kind: brush } : {}),
           },
         ],
       };
@@ -461,9 +469,10 @@ export const VaultBuilder = ({
     setSelected(point);
   };
   const saving = async () => {
+    if (!validTitle) return;
     setBusy(true);
     try {
-      setMessage(await onSave(title, layout));
+      setMessage(await onSave(validTitle, layout));
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : 'Draft could not save.'
@@ -486,27 +495,36 @@ export const VaultBuilder = ({
       <div className="flex gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
           Title
-          <select
+          <input
+            type="text"
             aria-label="Vault title"
+            aria-invalid={!validTitle}
+            aria-describedby="vault-title-help"
+            maxLength={VAULT_TITLE_MAX}
             value={title}
-            disabled={!!testState || busy}
+            disabled={busy}
             onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Midnight Exchange"
             className="px-inset min-h-[40px] min-w-0 flex-1 px-2"
-          >
-            {PRESET_VAULT_TITLES.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
+          />
         </label>
         <button
           type="button"
-          disabled={busy || !parsed.ok}
+          disabled={busy || !parsed.ok || !validTitle}
           onClick={() => void saving()}
           className="px-btn px-2 text-xs"
         >
           Save draft
         </button>
       </div>
+      <p
+        id="vault-title-help"
+        className={`text-xs ${validTitle ? 'text-[#9cacc1]' : 'text-[#ffb3a4]'}`}
+      >
+        {validTitle
+          ? `${title.length}/${VAULT_TITLE_MAX} characters`
+          : VAULT_TITLE_HELP}
+      </p>
       {!testState && (
         <>
           <label className="flex items-center gap-2 text-sm">
@@ -704,23 +722,30 @@ export const VaultBuilder = ({
               const guard = layout.guards[guardIndex]!;
               return (
                 <>
-                  <label className="text-sm">
-                    Guard vision{' '}
-                    <select
-                      aria-label="Guard range"
-                      value={guard.range}
-                      onChange={(e) =>
-                        updateGuard(
-                          guard.frames,
-                          e.target.value === '1' ? 1 : 2
-                        )
-                      }
-                      className="px-inset p-2"
-                    >
-                      <option value="1">1 tile</option>
-                      <option value="2">2 tiles</option>
-                    </select>
-                  </label>
+                  {guard.kind === 'dog' ? (
+                    <p className="text-sm text-[#dfcafa]">
+                      Police dog: it hears waits within one tile of its next
+                      patrol position.
+                    </p>
+                  ) : (
+                    <label className="text-sm">
+                      Guard vision{' '}
+                      <select
+                        aria-label="Guard range"
+                        value={guard.range}
+                        onChange={(e) =>
+                          updateGuard(
+                            guard.frames,
+                            e.target.value === '1' ? 1 : 2
+                          )
+                        }
+                        className="px-inset p-2"
+                      >
+                        <option value="1">1 tile</option>
+                        <option value="2">2 tiles</option>
+                      </select>
+                    </label>
+                  )}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -888,6 +913,7 @@ export const VaultBuilder = ({
         type="button"
         disabled={
           !canPublish ||
+          !validTitle ||
           !proof ||
           !verified?.ok ||
           busy ||
@@ -896,10 +922,10 @@ export const VaultBuilder = ({
         }
         className="px-btn px-btn--gold min-h-[46px] text-xs"
         onClick={async () => {
-          if (!proof) return;
+          if (!proof || !validTitle) return;
           setBusy(true);
           try {
-            await onPublish(title, layout, proof);
+            await onPublish(validTitle, layout, proof);
           } catch (error) {
             setMessage(
               error instanceof Error ? error.message : 'Could not publish.'
@@ -921,6 +947,7 @@ export const VaultBuilder = ({
       {briefing && (
         <MissionBriefing
           action="Start playtest"
+          contents={vaultContents(layout)}
           onCancel={() => setBriefing(false)}
           onStart={() => {
             setBriefing(false);

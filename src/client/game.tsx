@@ -11,7 +11,12 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { canStep, samePoint } from '../shared/engine';
-import { asFloor, type VaultLayout } from '../shared/layout';
+import {
+  asFloor,
+  vaultContents,
+  type VaultContents,
+  type VaultLayout,
+} from '../shared/layout';
 import { formatRaceTime, RACE_RULES } from '../shared/race';
 import type {
   AttemptMode,
@@ -102,6 +107,14 @@ function Legend({ layout }: { layout: VaultLayout }) {
         <span className="legend-beam" aria-hidden="true" />
         Guard sight
       </span>
+      {layout.guards.some((patrol) => patrol.kind === 'dog') && (
+        <span className="flex items-center gap-2">
+          <span className="text-[#dfcafa]" aria-hidden="true">
+            ◆
+          </span>{' '}
+          Police dog · don’t wait nearby
+        </span>
+      )}
       <span className="flex items-center gap-2">
         <span className="inline-block h-3 w-3 rotate-45 bg-[#67e8f9]" />
         Diamond
@@ -772,6 +785,7 @@ export const App = () => {
   const [pendingStart, setPendingStart] = useState<{
     mode: AttemptMode;
     vaultId: string | undefined;
+    contents: VaultContents;
   } | null>(null);
   const [mode, setMode] = useState<AttemptMode>('race');
   const [vault, setVault] = useState<DailyVaultView | RaidVaultView | null>(
@@ -897,12 +911,13 @@ export const App = () => {
 
   const requestStart = (
     nextMode: AttemptMode,
+    contents: VaultContents,
     vaultId?: string,
     resume = false
   ) => {
     if (busy) return;
     if (resume) void enter(nextMode, vaultId);
-    else setPendingStart({ mode: nextMode, vaultId });
+    else setPendingStart({ mode: nextMode, vaultId, contents });
   };
 
   const finish = async (id: string) => {
@@ -1087,6 +1102,11 @@ export const App = () => {
 
   const briefing = pendingStart && (
     <MissionBriefing
+      contents={
+        pendingStart.mode === 'race'
+          ? vaultContents(init.vault.layout)
+          : pendingStart.contents
+      }
       action={
         pendingStart.mode === 'training'
           ? 'Start practice'
@@ -1149,7 +1169,10 @@ export const App = () => {
               void refresh(true);
               return;
             }
-            requestStart(mode, result.attempt.vaultId);
+            const layout = mode === 'race' ? init.vault.layout : vault?.layout;
+            if (layout)
+              requestStart(mode, vaultContents(layout), result.attempt.vaultId);
+            else setView('lobby');
           }}
         />
         {briefing}
@@ -1295,7 +1318,14 @@ export const App = () => {
                   type="button"
                   className="px-btn px-btn--gold min-h-[48px] w-full text-sm"
                   disabled={busy || !init.user}
-                  onClick={() => requestStart('race', undefined, !!open)}
+                  onClick={() =>
+                    requestStart(
+                      'race',
+                      vaultContents(init.vault.layout),
+                      undefined,
+                      !!open
+                    )
+                  }
                 >
                   {busy
                     ? 'Opening the vault…'
@@ -1334,7 +1364,9 @@ export const App = () => {
             recent={init.recentRaid}
             busy={busy || !init.user}
             reporting={reporting}
-            onRaid={(card) => requestStart('raid', card.id, card.canResume)}
+            onRaid={(card) =>
+              requestStart('raid', card.contents, card.id, card.canResume)
+            }
             onToggleReport={(id) =>
               setReporting((current) => (current === id ? null : id))
             }

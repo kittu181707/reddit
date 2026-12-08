@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createInitialPlayState, stepFloor } from '../shared/engine';
+import {
+  createInitialPlayState,
+  getGuardVisionTiles,
+  stepFloor,
+} from '../shared/engine';
 import {
   asFloor,
   emptyLayout,
+  normalizeVaultTitle,
   parseLayout,
   validateSolution,
+  VAULT_TITLE_MAX,
+  vaultContents,
   type VaultLayout,
 } from '../shared/layout';
 import {
@@ -90,6 +97,67 @@ void test('parseLayout accepts a fair 8x8 vault and rejects broken geometry', ()
     })),
   };
   assert.equal(parseLayout(missing).ok, false);
+});
+
+void test('a police dog catches contact or nearby waits but has no flashlight cone', () => {
+  const layout: VaultLayout = {
+    ...tinyLayout(),
+    guards: [
+      {
+        id: 'k9',
+        kind: 'dog',
+        range: 1,
+        frames: [
+          { x: 1, y: 3, dir: 'N' },
+          { x: 1, y: 2, dir: 'W' },
+          { x: 0, y: 2, dir: 'S' },
+          { x: 0, y: 3, dir: 'E' },
+        ],
+      },
+    ],
+  };
+  const parsed = parseLayout(layout);
+  assert.ok(parsed.ok);
+  const dog = parsed.layout.guards[0]!;
+  assert.equal(dog.kind, 'dog');
+  assert.deepEqual(vaultContents(parsed.layout), [{ kind: 'dog', count: 1 }]);
+  const floor = asFloor(parsed.layout);
+  const start = createInitialPlayState(floor);
+  assert.deepEqual(getGuardVisionTiles(floor, dog, 1), [{ x: 1, y: 2 }]);
+  assert.equal(stepFloor(floor, start, start.pos).nextState.caughtBy, 'dog');
+  assert.equal(
+    stepFloor(floor, start, { x: 1, y: 2 }).nextState.caughtBy,
+    'dog'
+  );
+  assert.equal(stepFloor(floor, start, layout.loot).event, 'loot');
+  assert.equal(
+    parseLayout({ ...layout, guards: [{ ...dog, range: 2 }] }).ok,
+    false
+  );
+  assert.notEqual(
+    layoutHash(layout),
+    layoutHash({
+      ...layout,
+      guards: [{ id: dog.id, frames: dog.frames, range: dog.range }],
+    })
+  );
+});
+
+void test('custom vault titles normalize names and reject markup, controls, and overlong titles', () => {
+  assert.equal(
+    normalizeVaultTitle('  Cafe\u0301  Circuit #7  '),
+    'Café Circuit #7'
+  );
+  assert.equal(normalizeVaultTitle('Vault 夜班'), 'Vault 夜班');
+  for (const invalid of [
+    '',
+    '<b>Vault</b>',
+    'Vault\u202E',
+    'Vault\nTitle',
+    'V'.repeat(VAULT_TITLE_MAX + 1),
+  ]) {
+    assert.equal(normalizeVaultTitle(invalid), null);
+  }
 });
 
 void test('validateSolution rejects wrong and non-adjacent routes', () => {

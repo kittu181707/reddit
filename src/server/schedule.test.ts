@@ -36,6 +36,11 @@ void test('the Dec 8-20 launch schedule is fully verified', () => {
     assert.ok(row.vault.layout.walls.length <= 32, row.dayKey);
     assert.ok(row.vault.layout.lasers.length >= 2, row.dayKey);
     assert.ok(row.vault.layout.guards.length > 0);
+    assert.equal(
+      row.vault.layout.guards.filter((guard) => guard.kind === 'dog').length,
+      1,
+      row.dayKey
+    );
     for (const guard of row.vault.layout.guards) {
       assert.ok(
         new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size >= 4,

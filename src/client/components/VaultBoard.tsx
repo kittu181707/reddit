@@ -2,8 +2,10 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import {
   canStep,
   DIR_DELTA,
+  dogHearsWait,
   getGuardFrame,
   getGuardVisionTiles,
+  isAdjacentOrSame,
   isLaserActive,
   isMineArmed,
   isWall,
@@ -274,7 +276,7 @@ export const VaultBoard = ({
       samePoint(getGuardFrame(officer, turn), point)
     );
     if (guard)
-      return `Police · ${new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size}-tile patrol`;
+      return `${guard.kind === 'dog' ? 'Police dog' : 'Police'} · ${new Set(guard.frames.map(({ x, y }) => `${x},${y}`)).size}-tile patrol`;
     if (isWall(floor, point)) return 'Wall · blocked';
     if (security?.kind === 'mine')
       return isMineArmed(security, turn + 1)
@@ -296,7 +298,9 @@ export const VaultBoard = ({
     )
       return 'Vent · move to its paired grate';
     if (samePoint(floor.start, point)) return 'Start';
-    return 'Floor';
+    return dogHearsWait(floor, point, turn + 1)
+      ? 'Floor · a dog can hear waits here next turn'
+      : 'Floor';
   };
 
   return (
@@ -1735,13 +1739,18 @@ export const VaultBoard = ({
           <g pointerEvents="none">
             {floor.guards.map((guard) => {
               const frame = getGuardFrame(guard, turn);
-              const torch = getPoliceTorchPose(0, 0, frame.dir, characterPixel);
+              const isDog = guard.kind === 'dog';
+              const torch = isDog
+                ? null
+                : getPoliceTorchPose(0, 0, frame.dir, characterPixel);
               const spotted =
                 status === 'caught' &&
-                caughtBy === 'guard' &&
-                getGuardVisionTiles(floor, guard, turn).some((tile) =>
-                  samePoint(tile, playerPos)
-                );
+                (isDog
+                  ? caughtBy === 'dog' && isAdjacentOrSame(frame, playerPos)
+                  : caughtBy === 'guard' &&
+                    getGuardVisionTiles(floor, guard, turn).some((tile) =>
+                      samePoint(tile, playerPos)
+                    ));
               return (
                 <g
                   key={guard.id}
@@ -1751,31 +1760,35 @@ export const VaultBoard = ({
                 >
                   <rect
                     x="-15"
-                    y="23"
+                    y={isDog ? 13 : 23}
                     width="30"
                     height="6"
                     fill="#040711"
                     fillOpacity=".55"
                   />
                   <HeistCharacter
-                    kind="cop"
+                    kind={isDog ? 'dog' : 'cop'}
                     facing={frame.dir}
                     cx={0}
                     cy={0}
                     px={characterPixel}
                   />
-                  <circle
-                    cx={torch.lensX}
-                    cy={torch.lensY}
-                    r="17"
-                    fill={`url(#${id('torch-lens')})`}
-                  />
-                  <circle
-                    cx={torch.lensX}
-                    cy={torch.lensY}
-                    r="2.6"
-                    fill="#fffdf5"
-                  />
+                  {torch && (
+                    <>
+                      <circle
+                        cx={torch.lensX}
+                        cy={torch.lensY}
+                        r="17"
+                        fill={`url(#${id('torch-lens')})`}
+                      />
+                      <circle
+                        cx={torch.lensX}
+                        cy={torch.lensY}
+                        r="2.6"
+                        fill="#fffdf5"
+                      />
+                    </>
+                  )}
                   {spotted && (
                     <g className="animate-alert-pop">
                       <rect

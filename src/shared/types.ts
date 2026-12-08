@@ -3,7 +3,12 @@ import type { VaultLayout } from './layout';
 export type Direction = 'N' | 'E' | 'S' | 'W';
 export type Point = { x: number; y: number };
 export type GuardFrame = Point & { dir: Direction };
-export type GuardSpec = { id: string; range: 1 | 2; frames: GuardFrame[] };
+export type GuardSpec = {
+  id: string;
+  range: 1 | 2;
+  frames: GuardFrame[];
+  kind?: 'dog';
+};
 export type LaserSpec = Point & { period: number; onSteps: number[] };
 export type VentPair = { a: Point; b: Point };
 export type SecurityTile = Point &

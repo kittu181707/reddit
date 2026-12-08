@@ -563,6 +563,7 @@ function canonicalLayout(layout: VaultLayout): string {
             ...p(frame),
             dir: transformDirection(frame.dir, orientation),
           })),
+          ...(guard.kind === 'dog' ? { kind: guard.kind } : {}),
         })
       )
       .sort();
@@ -747,7 +748,9 @@ function buildCandidate(random: () => number): VaultLayout | null {
     });
     if (guards.length === 2) break;
   }
-  if (!guards.length) return null;
+  const dog = guards[1];
+  if (!dog) return null;
+  dog.kind = 'dog';
 
   // Grow side rooms from single entrances so branching is useful without
   // creating uncontrolled shortcuts across the main route.

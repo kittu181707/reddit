@@ -1,5 +1,5 @@
 import type { PlayState, StepEvent } from './engine';
-import type { VaultLayout } from './layout';
+import type { VaultContents, VaultLayout } from './layout';
 import type { Difficulty } from './race';
 import type { Point } from './types';
 
@@ -133,6 +133,7 @@ export type RaidCard = {
   isOwn: boolean;
   played: boolean;
   canResume?: boolean;
+  contents: VaultContents;
 };
 
 export type RaidVaultView = RaidCard & {

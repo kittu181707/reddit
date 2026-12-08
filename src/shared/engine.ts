@@ -14,7 +14,7 @@ export type PlayState = {
   route: Point[];
   inputs: Point[];
   status: 'playing' | 'caught' | 'cleared';
-  caughtBy: 'guard' | 'laser' | 'plate' | 'hole' | 'mine' | null;
+  caughtBy: 'guard' | 'dog' | 'laser' | 'plate' | 'hole' | 'mine' | null;
 };
 
 export type StepEvent =
@@ -104,6 +104,7 @@ export function getGuardVisionTiles(
   const frame = getGuardFrame(guard, turn);
   const delta = DIR_DELTA[frame.dir];
   const tiles: Point[] = [{ x: frame.x, y: frame.y }];
+  if (guard.kind === 'dog') return tiles;
   for (let step = 1; step <= guard.range; step++) {
     const next = { x: frame.x + delta.x * step, y: frame.y + delta.y * step };
     if (!inBounds(next, floor.size) || isWall(floor, next)) break;
@@ -116,22 +117,30 @@ export function detectHazardAt(
   floor: FloorConfig,
   pos: Point,
   turn: number
-): 'guard' | 'laser' | null {
+): 'guard' | 'dog' | 'laser' | null {
   if (
     floor.lasers.some(
       (laser) => samePoint(laser, pos) && isLaserActive(laser, turn)
     )
   )
     return 'laser';
-  if (
-    floor.guards.some((guard) =>
-      getGuardVisionTiles(floor, guard, turn).some((tile) =>
-        samePoint(tile, pos)
-      )
+  const guard = floor.guards.find((patrol) =>
+    getGuardVisionTiles(floor, patrol, turn).some((tile) =>
+      samePoint(tile, pos)
     )
-  )
-    return 'guard';
-  return null;
+  );
+  return guard ? (guard.kind === 'dog' ? 'dog' : 'guard') : null;
+}
+
+export function dogHearsWait(
+  floor: FloorConfig,
+  pos: Point,
+  turn: number
+): boolean {
+  return floor.guards.some(
+    (guard) =>
+      guard.kind === 'dog' && isAdjacentOrSame(getGuardFrame(guard, turn), pos)
+  );
 }
 
 export function createInitialPlayState(floor: FloorConfig): PlayState {
@@ -171,7 +180,10 @@ export function stepFloor(
   if (security?.kind === 'plate' && waited) tileCatch = 'plate';
   if (security?.kind === 'mine' && !waited && isMineArmed(security, turn))
     tileCatch = 'mine';
-  const caughtBy = tileCatch ?? detectHazardAt(floor, landed, turn);
+  const caughtBy =
+    tileCatch ??
+    detectHazardAt(floor, landed, turn) ??
+    (waited && dogHearsWait(floor, landed, turn) ? 'dog' : null);
   const status = caughtBy
     ? 'caught'
     : hasLoot && samePoint(landed, floor.exit)

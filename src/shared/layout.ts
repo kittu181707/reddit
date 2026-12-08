@@ -39,6 +39,36 @@ export type VaultLayout = {
   // Optional so drafts, published vaults and open attempts saved before security tiles still play.
   security?: SecurityTile[];
 };
+
+export type VaultFeature =
+  SecurityTile['kind'] | 'wall' | 'vent' | 'laser' | 'officer' | 'dog' | 'ruby';
+export type VaultContents = Array<{ kind: VaultFeature; count: number }>;
+
+export function vaultContents(layout: VaultLayout): VaultContents {
+  const dogs = layout.guards.filter((guard) => guard.kind === 'dog').length;
+  const security: Record<SecurityTile['kind'], number> = {
+    shutter: 0,
+    plate: 0,
+    hole: 0,
+    turnstile: 0,
+    mine: 0,
+  };
+  for (const tile of layout.security ?? []) security[tile.kind]++;
+  const contents: VaultContents = [
+    { kind: 'officer', count: layout.guards.length - dogs },
+    { kind: 'dog', count: dogs },
+    { kind: 'laser', count: layout.lasers.length },
+    { kind: 'vent', count: layout.vents.length },
+    { kind: 'hole', count: security.hole },
+    { kind: 'mine', count: security.mine },
+    { kind: 'shutter', count: security.shutter },
+    { kind: 'turnstile', count: security.turnstile },
+    { kind: 'plate', count: security.plate },
+    { kind: 'wall', count: layout.walls.length },
+    { kind: 'ruby', count: layout.bonus ? 1 : 0 },
+  ];
+  return contents.filter(({ count }) => count > 0);
+}
 export function competitionAt(now: number, day?: string) {
   const id = day ?? new Date(now).toISOString().slice(0, 10);
   const startsAt = Date.parse(`${id}T00:00:00.000Z`);
@@ -224,6 +254,8 @@ export function parseLayout(
       g.frames.length > limits.frames
     )
       return bad('Guards need range 1 or 2 and 1–8 patrol frames.');
+    if (g.kind !== undefined && g.kind !== 'dog')
+      return bad('Unknown patrol type.');
     const frames: GuardSpec['frames'] = [];
     for (const f of g.frames) {
       if (
@@ -240,8 +272,20 @@ export function parseLayout(
         return bad(
           'Each patrol step, including the loop back, must move at most one tile.'
         );
+    if (
+      g.kind === 'dog' &&
+      (g.range !== 1 || new Set(frames.map(keyOf)).size < 3)
+    )
+      return bad(
+        'A police dog needs at least three patrol tiles and a one-tile hearing range.'
+      );
     for (const f of frames) occupied.add(keyOf(f));
-    guards.push({ id: `guard_${guards.length + 1}`, range: g.range, frames });
+    guards.push({
+      id: `guard_${guards.length + 1}`,
+      range: g.range,
+      frames,
+      ...(g.kind === 'dog' ? { kind: g.kind } : {}),
+    });
   }
   const layout: VaultLayout = {
     size: 8,
@@ -340,6 +384,18 @@ export const PRESET_VAULT_TITLES = [
   'Iron Meridian',
   'Crimson Chime',
 ] as const;
-export function allowedTitle(raw: unknown): string | null {
-  return PRESET_VAULT_TITLES.find((title) => title === raw) ?? null;
+export const VAULT_TITLE_MAX = 40;
+export const VAULT_TITLE_HELP =
+  'Use 1–40 characters with letters or numbers, spaces, and simple punctuation.';
+
+export function normalizeVaultTitle(raw: unknown): string | null {
+  if (typeof raw !== 'string' || /[\p{Cc}\p{Cf}]/u.test(raw)) return null;
+  const title = raw.normalize('NFC').trim().replace(/ +/g, ' ');
+  if (
+    title.length > VAULT_TITLE_MAX ||
+    !/[\p{L}\p{N}]/u.test(title) ||
+    !/^[\p{L}\p{M}\p{N} .,'’&!?#()-]+$/u.test(title)
+  )
+    return null;
+  return title;
 }

@@ -1,6 +1,13 @@
 import type { Direction } from '../../shared/types';
 import { getPoliceTorchPose } from '../policeLight';
-import { COP_GRID, COP_PALETTE, THIEF_GRID, THIEF_PALETTE } from './pixelData';
+import {
+  COP_GRID,
+  COP_PALETTE,
+  DOG_GRID,
+  DOG_PALETTE,
+  THIEF_GRID,
+  THIEF_PALETTE,
+} from './pixelData';
 
 type PixelRect = {
   x: number;
@@ -76,11 +83,17 @@ export const PixelSprite = ({
 };
 
 type HeistCharacterProps = {
-  kind: 'cop' | 'thief';
+  kind: 'cop' | 'thief' | 'dog';
   facing: Direction;
   cx: number;
   cy: number;
   px: number;
+};
+
+const characterArt = {
+  cop: { grid: COP_GRID, palette: COP_PALETTE },
+  thief: { grid: THIEF_GRID, palette: THIEF_PALETTE },
+  dog: { grid: DOG_GRID, palette: DOG_PALETTE },
 };
 
 export const HeistCharacter = ({
@@ -92,8 +105,7 @@ export const HeistCharacter = ({
 }: HeistCharacterProps) => (
   <g data-actor={kind} data-facing={facing}>
     <PixelSprite
-      grid={kind === 'cop' ? COP_GRID : THIEF_GRID}
-      palette={kind === 'cop' ? COP_PALETTE : THIEF_PALETTE}
+      {...characterArt[kind]}
       cx={cx}
       cy={cy}
       px={px}

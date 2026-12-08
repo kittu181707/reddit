@@ -51,7 +51,7 @@ function VaultPreview({ layout }: { layout: VaultLayout }) {
         return (
           <HeistCharacter
             key={guard.id}
-            kind="cop"
+            kind={guard.kind === 'dog' ? 'dog' : 'cop'}
             facing={dir}
             cx={x * cell + 10}
             cy={y * cell + 10}

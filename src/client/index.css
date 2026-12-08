@@ -1,10 +1,10 @@
 @import 'tailwindcss';
 
 @font-face {
-  font-family: 'Pixelify Sans';
-  src: url('./assets/fonts/pixelify-sans-latin.woff2') format('woff2');
+  font-family: 'Chakra Petch';
+  src: url('./assets/fonts/chakra-petch-semibold-latin.woff2') format('woff2');
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 600;
   font-display: swap;
 }
 
@@ -420,15 +420,15 @@
 /* ---- Pixel UI kit ---- */
 
 .px-title {
-  font-family: 'Pixelify Sans', var(--font-sans);
-  font-weight: 700;
+  font-family: 'Chakra Petch', var(--font-sans);
+  font-weight: 600;
   letter-spacing: 0.095em;
   text-shadow: 2px 2px 0 #03060c;
 }
 
 .px-label {
-  font-family: 'Pixelify Sans', var(--font-sans);
-  font-weight: 700;
+  font-family: 'Chakra Petch', var(--font-sans);
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -490,8 +490,8 @@
   background-color: #251b31;
   color: #f5ebd6;
   box-shadow: 0 3px 0 #03060c;
-  font-weight: 700;
-  font-family: 'Pixelify Sans', var(--font-sans);
+  font-weight: 600;
+  font-family: 'Chakra Petch', var(--font-sans);
   text-align: center;
   transition:
     transform 60ms steps(2, end),
@@ -682,6 +682,39 @@
 .briefing-step svg {
   width: 48px;
   height: 48px;
+  shape-rendering: crispEdges;
+}
+
+.briefing-contents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+  max-height: min(38dvh, 15rem);
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+  scrollbar-color: #805f91 #160e1d;
+}
+
+.briefing-contents:focus-visible {
+  outline: 2px solid #a4f4d4;
+  outline-offset: 2px;
+}
+
+.briefing-contents li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px;
+  background: #140e1c;
+  border: 1px solid #564064;
+}
+
+.briefing-contents svg {
+  flex: none;
+  width: 29px;
+  height: 29px;
   shape-rendering: crispEdges;
 }
 
