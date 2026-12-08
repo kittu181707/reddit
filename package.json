@@ -12,7 +12,7 @@
     "login": "devvit login",
     "prettier": "prettier --write .",
     "test": "npm run test:unit",
-    "test:types": "tsc --build",
+    "test:types": "node node_modules/typescript-native/bin/tsc --build",
     "test:unit": "node --import ./tools/ts-loader.mjs --experimental-strip-types --no-warnings=ExperimentalWarning --test \"src/**/*.test.ts\""
   },
   "engines": {
@@ -21,9 +21,9 @@
   "dependencies": {
     "@devvit/start": "0.15.7",
     "@devvit/web": "0.15.7",
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "devvit": "0.15.7",
-    "hono": "4.13.17",
+    "hono": "5.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -33,15 +33,16 @@
     "@types/node": "^24.13.3",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "0.5.7",
+    "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.0",
-    "prettier": "3.9.10",
+    "prettier": "3.10.2",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
-    "vite": "8.3.7"
+    "typescript-native": "npm:typescript@7.0.2",
+    "vite": "8.4.2"
   }
 }

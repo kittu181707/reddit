@@ -31,6 +31,8 @@ npm run test:unit
 npm run build
 ```
 
+Type checks run with TypeScript 7. Type-aware ESLint still uses TypeScript 6’s JavaScript compiler API.
+
 ## Private Devvit playtest
 
 Use Node.js 24 for the repository tooling. From the repo root, run:
