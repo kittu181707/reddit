@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Direction } from '../../shared/types';
 import { getPoliceTorchPose } from '../policeLight';
 import {
@@ -62,22 +62,24 @@ export const PixelSprite = memo(function PixelSprite({
 }: PixelSpriteProps) {
   const height = grid.length;
   const width = grid[0]?.length ?? 0;
-  const left = cx - (width * px) / 2;
+  const scaleX = flipX ? -px : px;
+  const left = cx - (width * scaleX) / 2;
   const top = cy - (height * px) / 2;
-  const runs = buildRuns(grid, palette);
+  const paths = useMemo(() => {
+    const byColor = new Map<string, string>();
+    for (const { x, y, w, fill } of buildRuns(grid, palette)) {
+      byColor.set(fill, `${byColor.get(fill) ?? ''}M${x} ${y}h${w}v1h${-w}Z`);
+    }
+    return [...byColor];
+  }, [grid, palette]);
 
   return (
-    <g transform={flipX ? `translate(${cx * 2}, 0) scale(-1, 1)` : undefined}>
-      {runs.map((r, idx) => (
-        <rect
-          key={idx}
-          x={left + r.x * px}
-          y={top + r.y * px}
-          width={r.w * px}
-          height={px}
-          fill={r.fill}
-          shapeRendering="crispEdges"
-        />
+    <g
+      transform={`translate(${left} ${top}) scale(${scaleX} ${px})`}
+      shapeRendering="crispEdges"
+    >
+      {paths.map(([fill, d]) => (
+        <path key={fill} d={d} fill={fill} />
       ))}
     </g>
   );

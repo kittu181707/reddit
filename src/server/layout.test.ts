@@ -227,7 +227,7 @@ void test('exit stays locked until the diamond is collected', () => {
   assert.equal(blocked.nextState.status, 'playing');
 });
 
-void test('laser timing catches a thief on the active turn', () => {
+void test('lasers catch on active entry and stay safe while occupied', () => {
   const layout = emptyLayout();
   layout.walls = [];
   layout.start = { x: 0, y: 0 };
@@ -243,6 +243,48 @@ void test('laser timing catches a thief on the active turn', () => {
   assert.equal(result.event, 'caught');
   assert.equal(result.nextState.status, 'caught');
   assert.equal(result.nextState.caughtBy, 'laser');
+  const target = { x: 1, y: 0 };
+  const ready = stepFloor(floor, state, state.pos).nextState;
+  const entered = stepFloor(floor, ready, target).nextState;
+  assert.equal(entered.status, 'playing');
+  const stayed = stepFloor(floor, entered, target).nextState;
+  assert.equal(stayed.status, 'playing');
+  const left = stepFloor(floor, stayed, state.pos).nextState;
+  assert.equal(stepFloor(floor, left, target).nextState.caughtBy, 'laser');
+});
+
+void test('a police flashlight reaches just one square on the next turn', () => {
+  const layout: VaultLayout = {
+    ...tinyLayout(),
+    start: { x: 3, y: 1 },
+    guards: [
+      {
+        id: 'legacy',
+        range: 2,
+        frames: [
+          { x: 1, y: 1, dir: 'E' },
+          { x: 1, y: 2, dir: 'E' },
+        ],
+      },
+    ],
+  };
+  const floor = asFloor(layout);
+  const start = createInitialPlayState(floor);
+  assert.deepEqual(getGuardVisionTiles(floor, layout.guards[0]!, 1), [
+    { x: 1, y: 2 },
+    { x: 2, y: 2 },
+  ]);
+  assert.equal(
+    stepFloor(floor, start, { x: 2, y: 1 }).nextState.status,
+    'playing'
+  );
+  const beyondBeam = stepFloor(floor, start, { x: 3, y: 2 }).nextState;
+  assert.equal(beyondBeam.status, 'playing');
+  const turned = stepFloor(floor, beyondBeam, beyondBeam.pos).nextState;
+  assert.equal(
+    stepFloor(floor, turned, { x: 2, y: 2 }).nextState.caughtBy,
+    'guard'
+  );
 });
 
 void test('vent travel moves the thief to the paired grate', () => {
@@ -350,10 +392,10 @@ void test('holes always catch; mines arm on alternating entry beats', () => {
   const waited = stepFloor(floor, start, start.pos).nextState;
   const crossed = stepFloor(floor, waited, { x: 1, y: 2 }).nextState;
   assert.equal(crossed.status, 'playing');
-  assert.equal(
-    stepFloor(floor, crossed, crossed.pos).nextState.status,
-    'playing'
-  );
+  const stayed = stepFloor(floor, crossed, crossed.pos).nextState;
+  assert.equal(stayed.status, 'playing');
+  const left = stepFloor(floor, stayed, start.pos).nextState;
+  assert.equal(stepFloor(floor, left, crossed.pos).nextState.caughtBy, 'mine');
 });
 
 void test('solver rejects an open board with too many routes near PAR', () => {

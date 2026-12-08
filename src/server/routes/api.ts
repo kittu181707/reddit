@@ -211,13 +211,9 @@ function replay(attempt: StoredAttempt): PlayState {
       throw new CommunityError('Saved route is not a legal vault route.');
     state = nextState;
   }
-  // Keep catches recorded before adjacent dog catches and pressure plates were retired.
+  // A catch already recorded by the server survives a later rule change.
   const { caughtBy } = attempt.state;
-  if (
-    attempt.status === 'caught' &&
-    (caughtBy === 'dog' || caughtBy === 'plate') &&
-    state.status === 'playing'
-  )
+  if (attempt.status === 'caught' && caughtBy && state.status === 'playing')
     return { ...state, status: 'caught', caughtBy };
   return state;
 }

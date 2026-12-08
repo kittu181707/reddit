@@ -171,7 +171,7 @@ export const VaultBuilder = ({
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const moveFrom = useRef<Point | null>(null);
-  const floor = asFloor(layout, title);
+  const floor = useMemo(() => asFloor(layout, title), [layout, title]);
   const validation = useMemo(() => {
     const parsed = parseLayout(layout);
     return {
@@ -411,7 +411,7 @@ export const VaultBuilder = ({
           ...layout.guards,
           {
             id: `guard_${layout.guards.length + 1}`,
-            range: brush === 'dog' ? 1 : 2,
+            range: 1,
             frames,
             ...(brush === 'dog' ? { kind: brush } : {}),
           },
@@ -444,13 +444,13 @@ export const VaultBuilder = ({
         g.frames.some((f) => samePoint(f, selected))
       )
     : -1;
-  const updateGuard = (frames: GuardFrame[], range: 1 | 2) => {
+  const updateGuard = (frames: GuardFrame[]) => {
     if (guardIndex < 0) return;
     const point = selected;
     commit({
       ...layout,
       guards: layout.guards.map((g, i) =>
-        i === guardIndex ? { ...g, frames, range } : g
+        i === guardIndex ? { ...g, frames } : g
       ),
     });
     setSelected(point);
@@ -725,30 +725,17 @@ export const VaultBuilder = ({
                       turn on the same tile.
                     </p>
                   ) : (
-                    <label className="text-sm">
-                      Guard vision{' '}
-                      <select
-                        aria-label="Guard range"
-                        value={guard.range}
-                        onChange={(e) =>
-                          updateGuard(
-                            guard.frames,
-                            e.target.value === '1' ? 1 : 2
-                          )
-                        }
-                        className="px-inset p-2"
-                      >
-                        <option value="1">1 tile</option>
-                        <option value="2">2 tiles</option>
-                      </select>
-                    </label>
+                    <p className="text-sm text-[#dfcafa]">
+                      Police: the flashlight covers one tile ahead of the
+                      officer’s next position.
+                    </p>
                   )}
                   <div className="flex gap-2">
                     <button
                       type="button"
                       className="px-btn px-2 py-2 text-xs"
                       onClick={() => {
-                        updateGuard([guard.frames[0]!], guard.range);
+                        updateGuard([guard.frames[0]!]);
                         setPatrol(guardIndex);
                         setMessage(
                           'Tap adjacent tiles to record a loop. Set each frame direction below.'
@@ -774,8 +761,7 @@ export const VaultBuilder = ({
                               updateGuard(
                                 guard.frames.map((f, j) =>
                                   j === i ? { ...f, dir } : f
-                                ),
-                                guard.range
+                                )
                               );
                           }}
                         >

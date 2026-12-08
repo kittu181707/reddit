@@ -78,13 +78,16 @@ export function SecurityTileArt({
   size,
   hasLoot,
   hazardTurn = 1,
+  occupiedSafely = false,
 }: TilePlacement & {
   tile: SecurityTile;
   hasLoot: boolean;
   hazardTurn?: number;
+  occupiedSafely?: boolean;
 }) {
   if (tile.kind === 'plate') return null;
-  const armed = tile.kind === 'mine' && isMineArmed(tile, hazardTurn);
+  const armed =
+    tile.kind === 'mine' && !occupiedSafely && isMineArmed(tile, hazardTurn);
   return (
     <g
       transform={`translate(${x},${y}) scale(${size / 64})`}

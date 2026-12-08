@@ -11,14 +11,17 @@ import {
 import { ExitDoorArt, SecurityTileArt, VentGrateArt } from './SecurityTileArt';
 
 const featureDetails: Record<VaultFeature, { name: string; rule: string }> = {
-  officer: { name: 'Police patrol', rule: 'Avoid the flashlight beam.' },
+  officer: {
+    name: 'Police patrol',
+    rule: 'Avoid the single square lit for your next move.',
+  },
   dog: {
     name: 'Police dog',
     rule: 'Catches on the same tile only. A paw print shows its next tile.',
   },
   laser: {
     name: 'Laser',
-    rule: 'A red beam means it will fire on your next move.',
+    rule: 'Step in when the beam is off. It stays off until you leave.',
   },
   vent: {
     name: 'Vent pair',
@@ -27,7 +30,7 @@ const featureDetails: Record<VaultFeature, { name: string; rule: string }> = {
   hole: { name: 'Hole', rule: 'A black pit. Never step into it.' },
   mine: {
     name: 'Landmine',
-    rule: 'Red light: armed. Green light: safe to step on.',
+    rule: 'Step on green. The light stays green until you leave.',
   },
   shutter: {
     name: 'Locked gate',

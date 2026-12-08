@@ -114,7 +114,7 @@ function DifficultyChip({ difficulty }: { difficulty: string }) {
 const legendLabels: Record<VaultFeature | 'diamond' | 'exit', string> = {
   diamond: 'Diamond · collect first',
   exit: 'Exit · escape through the door',
-  officer: 'Police · dim light shows next turn',
+  officer: 'Police · avoid the lit square',
   dog: 'Dog · paw marks its next tile',
   laser: 'Laser · cross when the beam is off',
   vent: 'Vent · follow matching marks',

@@ -105,20 +105,19 @@ export function getGuardVisionTiles(
   const tiles: Point[] = [{ x: frame.x, y: frame.y }];
   if (guard.kind === 'dog') return tiles;
   const delta = DIR_DELTA[frame.dir];
-  for (let step = 1; step <= guard.range; step++) {
-    const next = { x: frame.x + delta.x * step, y: frame.y + delta.y * step };
-    if (!inBounds(next, floor.size) || isWall(floor, next)) break;
-    tiles.push(next);
-  }
+  const next = { x: frame.x + delta.x, y: frame.y + delta.y };
+  if (inBounds(next, floor.size) && !isWall(floor, next)) tiles.push(next);
   return tiles;
 }
 
 export function detectHazardAt(
   floor: FloorConfig,
   pos: Point,
-  turn: number
+  turn: number,
+  entering = true
 ): 'guard' | 'dog' | 'laser' | null {
   if (
+    entering &&
     floor.lasers.some(
       (laser) => samePoint(laser, pos) && isLaserActive(laser, turn)
     )
@@ -168,7 +167,7 @@ export function stepFloor(
   if (security?.kind === 'hole') tileCatch = 'hole';
   if (security?.kind === 'mine' && !waited && isMineArmed(security, turn))
     tileCatch = 'mine';
-  const caughtBy = tileCatch ?? detectHazardAt(floor, landed, turn);
+  const caughtBy = tileCatch ?? detectHazardAt(floor, landed, turn, !waited);
   const status = caughtBy
     ? 'caught'
     : hasLoot && samePoint(landed, floor.exit)
