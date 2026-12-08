@@ -8,7 +8,6 @@
     "build": "vite build",
     "deploy": "npm run test:types && npm run lint && devvit upload",
     "dev": "devvit playtest",
-    "preview:community": "node --import ./tools/ts-loader.mjs --experimental-strip-types --no-warnings=ExperimentalWarning tools/community-preview.ts",
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "login": "devvit login",
     "prettier": "prettier --write .",

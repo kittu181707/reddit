@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
-import { createPost } from '../core/post';
+import { createPost, pinRaceRules } from '../core/post';
+import { CommunityError } from '../communityStore';
 
 export const menu = new Hono();
 
@@ -11,7 +12,7 @@ menu.post('/post-create', async (c) => {
 
     return c.json<UiResponse>(
       {
-        navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${post.id}`,
+        navigateTo: `https://www.reddit.com/comments/${post.id.replace(/^t3_/, '')}/`,
       },
       200
     );
@@ -23,5 +24,18 @@ menu.post('/post-create', async (c) => {
       },
       400
     );
+  }
+});
+
+menu.post('/pin-rules', async (c) => {
+  try {
+    await pinRaceRules(context.postId);
+    return c.json<UiResponse>({ showToast: 'Vaultline rules pinned.' });
+  } catch (error) {
+    const text =
+      error instanceof CommunityError
+        ? error.message
+        : 'Could not pin Vaultline rules.';
+    return c.json<UiResponse>({ showToast: text }, 400);
   }
 });

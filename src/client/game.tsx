@@ -1,144 +1,580 @@
 import './index.css';
 import { navigateTo, showToast } from '@devvit/web/client';
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import {
-  asFloor,
-  competitionAt,
-  emptyProfile,
-  type ChallengeAttempt,
-  type CommunityInit,
-  type CommunityLeaders,
-  type Competition,
-  type FeedSort,
-  type ProfileResponse,
-  type PublicVault,
-} from '../shared/community';
-import { isAdjacentOrSame, isWall } from '../shared/engine';
+  StrictMode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { createRoot } from 'react-dom/client';
+import { isAdjacentOrSame, isWall, samePoint } from '../shared/engine';
+import { asFloor } from '../shared/layout';
+import { formatRaceTime, RACE_RULES } from '../shared/race';
+import type {
+  AttemptMode,
+  AttemptView,
+  DailyVaultView,
+  FinishAttemptResponse,
+  InitResponse,
+  RaidCard,
+  RaidVaultView,
+} from '../shared/raceApi';
 import type { Point } from '../shared/types';
 import { sound, type AudioMode } from './audio';
-import { communityApi } from './communityApi';
-import { VaultCard } from './components/CommunityCards';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
-import { VaultReveal } from './components/VaultReveal';
+import { VaultPreview } from './components/VaultPreview';
 import { installStaticDemo, isStaticDemo } from './staticDemo';
-import { computeBoardTension } from './tension';
+import { raceApi } from './raceClient';
 
 installStaticDemo();
 
-type Tab = 'discover' | 'create' | 'profile' | 'archive';
-const tabs: Array<[Tab, string]> = [
-  ['discover', 'Discover'],
-  ['create', 'Create'],
-  ['profile', 'My vaults'],
-  ['archive', 'Archive'],
-];
-const sorts: Array<[FeedSort, string]> = [
-  ['newest', 'Newest'],
-  ['challenged', 'Most challenged'],
-  ['unbeaten', 'Unbeaten'],
-  ['attempted', 'Attempted'],
-  ['escaped', 'Escaped'],
-];
+type View = 'lobby' | 'play' | 'dossier' | 'builder';
+
 const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
-    : 'Connection interrupted. Resume your saved run.';
-function formatRemaining(ms: number) {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    : 'Connection interrupted. Your saved run is still on the server.';
+const clockOffset = (serverNow: number) => serverNow - Date.now();
+
+function Section({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <section className="px-panel flex flex-col gap-3 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="px-label text-[10px] text-[#e6c46e]">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function DifficultyChip({ difficulty }: { difficulty: string }) {
+  const tone =
+    difficulty === 'Brutal'
+      ? 'border-[#fb7185] text-[#fecdd3]'
+      : difficulty === 'Hard'
+        ? 'border-[#fbbf24] text-[#fde68a]'
+        : difficulty === 'Medium'
+          ? 'border-[#2dd4bf] text-[#99f6e4]'
+          : 'border-[#93c5fd] text-[#bfdbfe]';
+  return (
+    <span
+      className={`inline-flex min-h-[24px] items-center border-2 px-2 font-mono text-xs ${tone}`}
+    >
+      {difficulty}
+    </span>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#a8b8cc]">
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-3 w-3 border-2 border-[#5eead4] bg-[#0f3d44]" />
+        Vent
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-3 w-3 bg-[#f43f5e]" />
+        Laser
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-3 w-3 bg-[#fbbf24]" />
+        Guard sight
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-3 w-3 rotate-45 bg-[#67e8f9]" />
+        Diamond
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-3 w-3 border-2 border-[#86efac] bg-[#153c30]" />
+        Exit
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="inline-block h-1 w-3 bg-[#f8fafc]" />
+        Your route
+      </span>
+    </div>
+  );
+}
+
+function TopBar({
+  init,
+  audio,
+  onAudio,
+}: {
+  init: InitResponse | null;
+  audio: AudioMode;
+  onAudio: () => void;
+}) {
+  return (
+    <header className="flex items-center justify-between gap-2 border-b-2 border-[#203348] pb-2">
+      <div className="min-w-0">
+        <p className="px-title text-lg text-[#e6c46e]">VAULTLINE</p>
+        <p className="truncate font-mono text-xs text-[#92abbd]">
+          {init
+            ? `CASE #${String(init.vault.caseNumber).padStart(3, '0')}`
+            : 'DAILY VAULT'}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        {init?.user && (
+          <div className="text-right font-mono text-xs leading-tight text-[#a8b8cc]">
+            <p className="text-[#f5ebd6]">{init.user.username}</p>
+            <p>
+              {init.profile.streak}d streak · {init.profile.rankTitle}
+            </p>
+            <p>{init.profile.xp} XP</p>
+          </div>
+        )}
+        <button
+          type="button"
+          className="px-btn px-2 text-xs"
+          aria-label={`Audio: ${audio}`}
+          onClick={onAudio}
+        >
+          {audio === 'full' ? 'Music' : audio === 'sfx' ? 'SFX' : 'Muted'}
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function Leaderboard({ init }: { init: InitResponse }) {
+  const board = init.leaderboard;
+  return (
+    <Section
+      title="TODAY'S LEADERBOARD"
+      action={
+        <span className="font-mono text-xs text-[#92abbd]">
+          {board.crowdVisible
+            ? `${board.clears}/${board.plays} cracked`
+            : 'Awaiting plays'}
+        </span>
+      }
+    >
+      {!board.crowdVisible ? (
+        <p className="text-sm leading-snug text-[#a8b8cc]">
+          The crowd board unlocks at 5 verified plays today. Until then, only
+          your own result is shown.
+        </p>
+      ) : board.rows.length === 0 ? (
+        <p className="text-sm text-[#a8b8cc]">No verified cracks yet today.</p>
+      ) : (
+        <ol className="flex flex-col gap-1">
+          {board.rows.map((row) => (
+            <li
+              key={row.userId}
+              className={`flex items-center gap-2 border-b border-[#24384e] py-1 text-sm ${
+                row.isYou ? 'text-[#fde68a]' : 'text-[#dbe4ee]'
+              }`}
+            >
+              <span className="w-7 shrink-0 font-mono text-xs text-[#92abbd]">
+                #{row.rank}
+              </span>
+              <span className="min-w-0 flex-1 truncate">
+                {row.username}
+                {row.isYou ? ' (you)' : ''}
+              </span>
+              <span className="shrink-0 font-mono text-xs">
+                {formatRaceTime(row.totalMs + row.penaltyMs)}
+              </span>
+              <span className="w-12 shrink-0 text-right font-mono text-xs text-[#92abbd]">
+                {row.attempts} {row.attempts === 1 ? 'try' : 'tries'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {!board.crowdVisible && board.you && (
+        <p className="text-sm text-[#fde68a]">
+          Your verified rank: #{board.you.rank} ·{' '}
+          {formatRaceTime(board.you.totalMs + board.you.penaltyMs)}
+        </p>
+      )}
+      {board.crowdVisible && board.you && board.you.rank > 10 && (
+        <p className="text-sm text-[#fde68a]">
+          You: #{board.you.rank} ·{' '}
+          {formatRaceTime(board.you.totalMs + board.you.penaltyMs)} ·{' '}
+          {board.you.attempts} {board.you.attempts === 1 ? 'try' : 'tries'}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function RaidList({
+  cards,
+  onRaid,
+  onReport,
+  onToggleReport,
+  reporting,
+  busy,
+}: {
+  cards: RaidCard[];
+  onRaid: (card: RaidCard) => void;
+  onReport: (id: string, reason: 'unsafe' | 'unfair' | 'broken') => void;
+  onToggleReport: (id: string) => void;
+  reporting: string | null;
+  busy: boolean;
+}) {
+  return (
+    <Section
+      title="RAID QUEUE"
+      action={
+        <span className="font-mono text-xs text-[#92abbd]">
+          {cards.some((card) => card.isCrew)
+            ? 'Crew fill included'
+            : '72h window'}
+        </span>
+      }
+    >
+      {cards.length === 0 ? (
+        <p className="text-sm text-[#a8b8cc]">
+          No live raids yet. Publish a vault to open the queue.
+        </p>
+      ) : (
+        cards.map((card) => (
+          <div
+            key={card.id}
+            className="border-2 border-[#24384e] bg-[#0b1320] p-2"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm text-[#f5ebd6]">{card.title}</p>
+                <p className="font-mono text-xs text-[#92abbd]">
+                  by {card.author.username}
+                  {card.isCrew ? ' · Crew' : ''}
+                </p>
+              </div>
+              <DifficultyChip difficulty={card.difficulty} />
+            </div>
+            <p className="mt-1 font-mono text-xs text-[#a8b8cc]">
+              PAR {card.par} · {card.plays} plays · {card.clears} cracks
+            </p>
+            {card.top3.length > 0 && (
+              <ol className="mt-1 flex flex-col gap-0.5 font-mono text-xs text-[#99f6e4]">
+                {card.top3.map((row) => (
+                  <li key={row.rank}>
+                    #{row.rank} {row.username} — {formatRaceTime(row.timeMs)}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className="px-btn px-btn--teal min-h-[38px] flex-1 text-xs"
+                disabled={busy}
+                onClick={() => onRaid(card)}
+              >
+                {card.played ? 'Raid again' : 'Raid vault'}
+              </button>
+              {!card.isOwn && (
+                <button
+                  type="button"
+                  className="px-btn px-2 text-xs"
+                  onClick={() => onToggleReport(card.id)}
+                  aria-label={`Report ${card.title}`}
+                >
+                  Report
+                </button>
+              )}
+            </div>
+            {reporting === card.id && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {(['unsafe', 'unfair', 'broken'] as const).map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    className="px-btn min-h-[34px] px-2 text-xs"
+                    disabled={busy}
+                    onClick={() => onReport(card.id, reason)}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ))
+      )}
+    </Section>
+  );
+}
+
+function PlayScreen({
+  mode,
+  vault,
+  attempt,
+  entry,
+  elapsedMs,
+  expired,
+  busy,
+  hint,
+  onMove,
+  onHint,
+  onLeave,
+}: {
+  mode: AttemptMode;
+  vault: DailyVaultView | RaidVaultView;
+  attempt: AttemptView;
+  entry: InitResponse['entry'];
+  elapsedMs: number;
+  expired: boolean;
+  busy: boolean;
+  hint: string;
+  onMove: (p: Point) => void;
+  onHint: () => void;
+  onLeave: () => void;
+}) {
+  const floor = asFloor(vault.layout, vault.title);
+  const committed =
+    (mode === 'race' && entry ? entry.totalMs + entry.penaltyMs : 0) +
+    elapsedMs;
+  const tries = (entry?.attempts ?? 0) + 1;
+  const hintsLeft = Math.max(
+    0,
+    RACE_RULES.MAX_HINTS_PER_DAY - (entry?.hints ?? 0)
+  );
+  const firstStep = attempt.state.turn === 0 ? attempt.firstStep : null;
+  return (
+    <div className="community-shell flex flex-col gap-2 pb-4">
+      <div className="sticky top-0 z-10 flex items-center gap-2 border-b-2 border-[#203348] bg-[#070c14]/95 py-2">
+        <button
+          type="button"
+          className="px-btn px-2 text-sm"
+          aria-label="End attempt"
+          disabled={busy}
+          onClick={onLeave}
+        >
+          ←
+        </button>
+        <div className="min-w-0 flex-1 text-center font-mono text-lg text-[#e6c46e]">
+          {mode === 'training' ? 'PRACTICE' : formatRaceTime(committed)}
+        </div>
+        <div className="text-right font-mono text-xs leading-tight text-[#a8b8cc]">
+          <p>
+            {mode === 'training'
+              ? 'unranked'
+              : `${tries} ${tries === 1 ? 'try' : 'tries'}`}
+          </p>
+          <p>{attempt.state.turn} moves</p>
+        </div>
+        {mode === 'race' && (
+          <button
+            type="button"
+            className="px-btn min-h-[38px] px-2 text-xs"
+            aria-label={`Hint (${hintsLeft} left, adds 20 seconds)`}
+            disabled={
+              busy || expired || hintsLeft === 0 || attempt.status !== 'active'
+            }
+            onClick={onHint}
+          >
+            Hint {hintsLeft}
+          </button>
+        )}
+      </div>
+      {hint && (
+        <p className="border-2 border-[#2f4d68] bg-[#0d1a29] p-2 text-sm leading-snug text-[#cfe8ff]">
+          {hint}
+        </p>
+      )}
+      {mode === 'training' && (
+        <p className="border-2 border-[#2f4d68] bg-[#0d1a29] p-2 text-sm leading-snug text-[#cfe8ff]">
+          {firstStep
+            ? 'Move to the highlighted tile. Practice has no timer.'
+            : attempt.state.hasLoot
+              ? 'Diamond secured. Reach the green exit. Watch for striped lasers and guard sightlines.'
+              : 'The diamond unlocks the exit. Tap your own tile to wait one beat; the guards and lasers still advance.'}
+        </p>
+      )}
+      <div className="vault-board-frame">
+        <VaultBoard
+          floor={floor}
+          playerPos={attempt.state.pos}
+          playerRoute={attempt.state.route}
+          turn={attempt.state.turn}
+          hasLoot={attempt.state.hasLoot}
+          hasBonus={attempt.state.hasBonus}
+          status={attempt.state.status}
+          caughtBy={attempt.state.caughtBy}
+          showGhost={false}
+          interactive={!busy && !expired && attempt.status === 'active'}
+          requiredStep={firstStep}
+          onCellTap={onMove}
+        />
+      </div>
+      <Legend />
+      {expired && (
+        <button
+          type="button"
+          className="px-btn min-h-11 text-sm"
+          onClick={onLeave}
+        >
+          Finish expired attempt
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Dossier({
+  result,
+  mode,
+  busy,
+  commented,
+  onComment,
+  onPrimary,
+  onLobby,
+  discussionUrl,
+}: {
+  result: FinishAttemptResponse;
+  mode: AttemptMode;
+  busy: boolean;
+  commented: boolean;
+  onComment: () => void;
+  onPrimary: () => void;
+  onLobby: () => void;
+  discussionUrl: string | null;
+}) {
+  const cleared = result.result === 'cleared';
+  const training = mode === 'training';
+  const time = training
+    ? null
+    : result.entry
+      ? result.entry.totalMs + result.entry.penaltyMs
+      : result.elapsedMs;
+  const primary = training
+    ? 'Back to the races'
+    : cleared
+      ? 'View today’s standings'
+      : 'Try the vault again';
+  return (
+    <div className="community-shell flex min-h-screen flex-col justify-center gap-4 py-8">
+      <section className="px-panel px-panel--gold flex flex-col items-center gap-3 p-5 text-center">
+        <p className="px-label text-[11px] tracking-[0.2em] text-[#e6c46e]">
+          {training
+            ? 'TRAINING COMPLETE'
+            : cleared
+              ? 'VAULT CRACKED'
+              : 'ATTEMPT ENDED'}
+        </p>
+        {time !== null && (
+          <p className="px-title text-4xl text-[#f5ebd6]">
+            {formatRaceTime(time)}
+          </p>
+        )}
+        {result.entry && (
+          <p className="font-mono text-sm text-[#a8b8cc]">
+            {result.entry.attempts}{' '}
+            {result.entry.attempts === 1 ? 'try' : 'tries'} ·{' '}
+            {result.attempt.state.turn} moves
+            {result.rank ? ` · rank #${result.rank}` : ''}
+          </p>
+        )}
+        <p className="text-sm leading-snug text-[#dbe4ee]">{result.message}</p>
+        {cleared && !training && (
+          <p className="border-2 border-[#2f4d68] bg-[#0d1a29] px-3 py-2 font-mono text-sm text-[#99f6e4]">
+            {result.shareLine}
+          </p>
+        )}
+        <button
+          type="button"
+          className="px-btn px-btn--gold min-h-[48px] w-full text-sm"
+          disabled={busy}
+          onClick={onPrimary}
+        >
+          {primary}
+        </button>
+        {cleared && !training && (
+          <button
+            type="button"
+            className="px-btn min-h-[42px] w-full text-xs"
+            disabled={busy || commented}
+            onClick={onComment}
+          >
+            {commented
+              ? 'Result posted to thread'
+              : 'Post my result to the thread'}
+          </button>
+        )}
+        <div className="flex w-full items-center justify-between gap-2">
+          <button
+            type="button"
+            className="px-btn px-btn--ghost min-h-[38px] flex-1 text-xs"
+            onClick={onLobby}
+          >
+            Lobby
+          </button>
+          {discussionUrl && (
+            <button
+              type="button"
+              className="px-btn px-btn--ghost min-h-[38px] flex-1 text-xs"
+              onClick={() => navigateTo(discussionUrl)}
+            >
+              Daily thread
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
 }
 
 export const App = () => {
-  const [init, setInit] = useState<CommunityInit | null>(null);
-  const [tab, setTab] = useState<Tab>('discover');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
-  const [audio, setAudio] = useState<AudioMode>(sound.mode);
-  const [sort, setSort] = useState<FeedSort>('newest');
-  const [feed, setFeed] = useState<PublicVault[]>([]);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [selected, setSelected] = useState<PublicVault | null>(null);
-  const [attempt, setAttempt] = useState<ChallengeAttempt | null>(null);
-  const [profile, setProfile] = useState<ProfileResponse | null>(null);
-  const [cycles, setCycles] = useState<Competition[]>([]);
-  const [archiveDay, setArchiveDay] = useState('');
-  const [leaders, setLeaders] = useState<CommunityLeaders>([]);
-  const [leaderCategory, setLeaderCategory] = useState<'heists' | 'published'>(
-    'heists'
+  const [init, setInit] = useState<InitResponse | null>(null);
+  const [view, setView] = useState<View>('lobby');
+  const [mode, setMode] = useState<AttemptMode>('race');
+  const [vault, setVault] = useState<DailyVaultView | RaidVaultView | null>(
+    null
   );
+  const [attempt, setAttempt] = useState<AttemptView | null>(null);
+  const [result, setResult] = useState<FinishAttemptResponse | null>(null);
+  const [hint, setHint] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(Date.now);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [needsSync, setNeedsSync] = useState(false);
-  const refreshedCycle = useRef('');
-  const [confirmEnd, setConfirmEnd] = useState(false);
-  const pending = useRef(false);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const serverNow = now + offset;
-  const bootstrap = useCallback(async () => {
+  const [audio, setAudio] = useState<AudioMode>(sound.mode);
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [commented, setCommented] = useState(false);
+  const moving = useRef(false);
+  const lastAlert = useRef('');
+
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
-      const data = await communityApi.init();
+      const data = await raceApi.init();
       setInit(data);
       setOffset(data.serverNow - Date.now());
-      setOffline(false);
       setError('');
     } catch (e) {
       setError(errorText(e));
-      setOffline(true);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
+
   useEffect(() => {
     let active = true;
-    communityApi
+    raceApi
       .init()
       .then((data) => {
-        if (active) {
-          setInit(data);
-          setOffset(data.serverNow - Date.now());
-          setOffline(false);
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        if (active) {
-          setError(errorText(e));
-          setOffline(true);
-          setLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const cycle = init?.competition ?? competitionAt(serverNow);
-  const day = tab === 'archive' ? archiveDay : cycle.id;
-  useEffect(() => {
-    if (
-      !init ||
-      offline ||
-      selected ||
-      (tab !== 'discover' && tab !== 'archive') ||
-      !day
-    )
-      return;
-    let active = true;
-    communityApi
-      .feed(day, sort)
-      .then((data) => {
-        if (active) {
-          setFeed(data.vaults);
-          setNextOffset(data.nextOffset);
-          setOffset(data.serverNow - Date.now());
-        }
+        if (!active) return;
+        setInit(data);
+        setOffset(data.serverNow - Date.now());
       })
       .catch((e) => {
         if (active) setError(errorText(e));
@@ -149,823 +585,541 @@ export const App = () => {
     return () => {
       active = false;
     };
-  }, [init, offline, selected, tab, day, sort, refreshKey]);
+  }, []);
+
   useEffect(() => {
-    if (!init || offline || selected) return;
-    let active = true;
-    if (tab === 'profile')
-      communityApi
-        .profile()
-        .then((data) => {
-          if (active) setProfile(data);
-        })
-        .catch((e) => {
-          if (active) setError(errorText(e));
-        });
-    if (tab === 'archive')
-      communityApi
-        .archive()
-        .then((data) => {
-          if (active) {
-            setCycles(data.competitions);
-            setArchiveDay((prev) => prev || data.competitions[0]?.id || '');
-          }
-        })
-        .catch((e) => {
-          if (active) setError(errorText(e));
-        });
-    return () => {
-      active = false;
-    };
-  }, [tab, init, offline, selected, refreshKey]);
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
-    if (tab !== 'profile' || offline) return;
-    let active = true;
-    communityApi
-      .leaders(leaderCategory)
-      .then((data) => {
-        if (active) setLeaders(data.leaders);
-      })
-      .catch((e) => {
-        if (active) setError(errorText(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, leaderCategory, offline, refreshKey]);
-  const resuming = useCallback(async () => {
-    if (!selected) return;
-    try {
-      const data = await communityApi.detail(selected.id);
-      setSelected(data.vault);
-      setAttempt(data.vault.attempt);
-      setOffset(data.serverNow - Date.now());
-      setNeedsSync(false);
-      setError('');
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [selected]);
-  useEffect(() => {
-    if (
-      init &&
-      serverNow >= init.competition.endsAt &&
-      refreshedCycle.current !== init.competition.id
-    ) {
-      refreshedCycle.current = init.competition.id;
-      void bootstrap().then(() => setRefreshKey((n) => n + 1));
-    }
-  }, [serverNow, init, bootstrap]);
-  const expired =
-    !!attempt &&
-    attempt.status === 'in_progress' &&
-    serverNow >= attempt.deadline;
-  useEffect(() => {
-    if (!expired || !selected) return;
-    let active = true;
-    communityApi
-      .detail(selected.id)
-      .then((data) => {
-        if (active) {
-          setSelected(data.vault);
-          setAttempt(data.vault.attempt);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(errorText(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [expired, selected]);
-  useEffect(() => {
-    if (selected && attempt)
-      sound.setTension(
-        computeBoardTension(asFloor(selected.layout), attempt.state).value
-      );
-    else sound.setTension(0.12);
-  }, [selected, attempt]);
-  const openVault = async (vault: PublicVault) => {
+    if (!error) return;
+    if (lastAlert.current === error) return;
+    lastAlert.current = error;
+    showToast(error);
+  }, [error]);
+
+  const serverNow = now + offset;
+  const expired = attempt?.expiresAt != null && serverNow >= attempt.expiresAt;
+  const elapsedMs = attempt
+    ? Math.max(
+        0,
+        Math.min(serverNow, attempt.expiresAt ?? serverNow) - attempt.startedAt
+      )
+    : 0;
+
+  const enter = async (nextMode: AttemptMode, vaultId?: string) => {
     setBusy(true);
     setError('');
-    setNeedsSync(false);
     try {
-      const data = await communityApi.detail(vault.id);
-      setSelected(data.vault);
-      setAttempt(data.vault.attempt);
-      setOffset(data.serverNow - Date.now());
-      setConfirmEnd(false);
+      const response =
+        nextMode === 'race'
+          ? await raceApi.beginRace()
+          : nextMode === 'training'
+            ? await raceApi.beginTraining()
+            : await raceApi.beginRaid(vaultId ?? '');
+      setMode(nextMode);
+      setAttempt(response.attempt);
+      setVault(response.vault);
+      if (response.entry) {
+        setInit((current) =>
+          current ? { ...current, entry: response.entry } : current
+        );
+      }
+      setOffset(clockOffset(response.serverNow));
+      setHint('');
+      setResult(null);
+      setCommented(false);
+      if (response.attempt.status === 'active') setView('play');
+      else await finish(response.attempt.id);
+      sound.playLatch();
+    } catch (e) {
+      await refresh(true);
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finish = async (id: string) => {
+    try {
+      const response = await raceApi.finish(id);
+      setResult(response);
+      setAttempt(response.attempt);
+      if (response.entry) {
+        setInit((current) =>
+          current?.dayKey === response.leaderboard.dayKey
+            ? {
+                ...current,
+                entry: response.entry,
+                leaderboard: response.leaderboard,
+              }
+            : current
+        );
+      }
+      setView('dossier');
+      if (response.result === 'cleared') sound.playCleared();
+      else sound.playCaught();
+      await refresh(true);
+    } catch (e) {
+      await refresh(true);
+      setError(errorText(e));
+      setView('lobby');
+    }
+  };
+
+  const move = async (point: Point) => {
+    if (
+      !attempt ||
+      !vault ||
+      busy ||
+      expired ||
+      moving.current ||
+      attempt.status !== 'active'
+    )
+      return;
+    const floor = asFloor(vault.layout);
+    if (
+      !isAdjacentOrSame(attempt.state.pos, point) ||
+      isWall(floor, point) ||
+      (attempt.firstStep &&
+        attempt.state.turn === 0 &&
+        !samePoint(attempt.firstStep, point))
+    )
+      return;
+    moving.current = true;
+    setBusy(true);
+    try {
+      const response = await raceApi.move(
+        attempt.id,
+        attempt.state.turn,
+        point
+      );
+      setAttempt(response.attempt);
+      setOffset(clockOffset(response.serverNow));
+      setHint('');
+      if (response.attempt.status === 'active') {
+        if (response.event === 'loot') sound.playLoot();
+        else if (response.event === 'vent') sound.playVent();
+        else if (response.event === 'wait') sound.playWait();
+        else if (response.event) sound.playStep();
+      } else {
+        await finish(response.attempt.id);
+      }
+    } catch (e) {
+      await refresh(true);
+      setError(errorText(e));
+      setView('lobby');
+    } finally {
+      moving.current = false;
+      setBusy(false);
+    }
+  };
+
+  const askHint = async () => {
+    if (!attempt || busy || moving.current || expired) return;
+    setBusy(true);
+    try {
+      const response = await raceApi.hint(attempt.id);
+      setHint(
+        response.hint ??
+          'No hints left today. The vault still counts every attempt.'
+      );
+      setInit((current) =>
+        current?.entry
+          ? {
+              ...current,
+              entry: {
+                ...current.entry,
+                hints: response.hintsUsed,
+                penaltyMs: response.penaltyMs,
+              },
+            }
+          : current
+      );
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
-  const perform = useCallback(
-    async (target: Point | 'abandon') => {
-      if (
-        !selected ||
-        !attempt ||
-        attempt.status !== 'in_progress' ||
-        pending.current ||
-        expired ||
-        needsSync
-      )
-        return;
-      if (
-        target !== 'abandon' &&
-        (!isAdjacentOrSame(attempt.state.pos, target) ||
-          isWall(asFloor(selected.layout), target))
-      )
-        return;
-      pending.current = true;
-      setBusy(true);
-      setError('');
-      try {
-        const commandId =
-          typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `cmd_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        const data = await communityApi.action(
-          selected.id,
-          attempt.revision,
-          target,
-          commandId
-        );
-        setAttempt(data.attempt);
-        setOffset(data.serverNow - Date.now());
-        setConfirmEnd(false);
-        if (data.attempt.status === 'escaped') sound.playCleared();
-        else if (data.attempt.status === 'caught') sound.playCaught();
-        else if (!attempt.state.hasLoot && data.attempt.state.hasLoot)
-          sound.playLoot();
-        else if (
-          target !== 'abandon' &&
-          target.x === attempt.state.pos.x &&
-          target.y === attempt.state.pos.y
-        )
-          sound.playWait();
-        else sound.playStep();
-        if (data.attempt.status !== 'in_progress') {
-          const detail = await communityApi.detail(selected.id);
-          setSelected(detail.vault);
-        }
-      } catch (e) {
-        setNeedsSync(true);
-        setError(`${errorText(e)} Use Reconnect to load your saved state.`);
-      } finally {
-        pending.current = false;
-        setBusy(false);
-      }
-    },
-    [selected, attempt, expired, needsSync]
-  );
-  useEffect(() => {
-    if (!selected || !attempt || attempt.status !== 'in_progress') return;
-    const handler = (event: KeyboardEvent) => {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement
-      )
-        return;
-      const delta =
-        event.key === 'ArrowUp' || event.key === 'w'
-          ? { x: 0, y: -1 }
-          : event.key === 'ArrowDown' || event.key === 's'
-            ? { x: 0, y: 1 }
-            : event.key === 'ArrowLeft' || event.key === 'a'
-              ? { x: -1, y: 0 }
-              : event.key === 'ArrowRight' || event.key === 'd'
-                ? { x: 1, y: 0 }
-                : event.key === ' '
-                  ? { x: 0, y: 0 }
-                  : null;
-      if (delta) {
-        event.preventDefault();
-        void perform({
-          x: attempt.state.pos.x + delta.x,
-          y: attempt.state.pos.y + delta.y,
-        });
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [selected, attempt, perform]);
-  const state = attempt?.state;
-  const inProgress = attempt?.status === 'in_progress';
-  const visibleSorts = init?.user ? sorts : sorts.slice(0, 3);
-  const navigation = (next: Tab) => {
-    if (pending.current) return;
-    setSelected(null);
-    setAttempt(null);
-    setTab(next);
-    setError('');
-    setFeed([]);
-    setNextOffset(null);
-    setLoading(next === 'discover' || next === 'archive');
-    setNeedsSync(false);
+
+  const addComment = async () => {
+    if (!attempt || busy) return;
+    setBusy(true);
+    try {
+      const response = await raceApi.commentResult(attempt.id);
+      setCommented(true);
+      showToast(response.message);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
   };
-  const mainProfile = profile?.stats ?? init?.profile ?? emptyProfile();
-  return (
-    <div className="blueprint-paper min-h-screen text-[#f5ebd6]">
-      <div className="community-shell">
-        <header className="flex items-center justify-between gap-2 py-3">
+
+  const report = async (id: string, reason: 'unsafe' | 'unfair' | 'broken') => {
+    setBusy(true);
+    try {
+      const response = await raceApi.report(id, reason);
+      setReporting(null);
+      showToast(response.message);
+      await refresh(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleAudio = () => {
+    const next = sound.cycleMode();
+    setAudio(next);
+    if (next === 'full') sound.startMusic();
+  };
+
+  if (loading) {
+    return (
+      <div className="blueprint-paper flex min-h-screen items-center justify-center p-6 text-[#f5ebd6]">
+        <div className="text-center">
+          <p className="px-title text-2xl text-[#e6c46e]">VAULTLINE</p>
+          <p className="mt-2 font-mono text-sm text-[#a8b8cc]">
+            Checking today’s vault…
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!init) {
+    return (
+      <div className="blueprint-paper flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center text-[#f5ebd6]">
+        <p className="px-title text-2xl text-[#e6c46e]">VAULTLINE</p>
+        <p className="text-sm text-[#a8b8cc]">
+          {error || 'The vault service is unavailable right now.'}
+        </p>
+        <button
+          type="button"
+          className="px-btn px-btn--gold min-h-[44px] px-4 text-sm"
+          onClick={() => void refresh()}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (view === 'play' && attempt && vault) {
+    return (
+      <div className="blueprint-paper min-h-screen px-3 py-2 text-[#f5ebd6]">
+        <PlayScreen
+          mode={mode}
+          vault={vault}
+          attempt={attempt}
+          entry={init.entry}
+          elapsedMs={elapsedMs}
+          expired={expired}
+          busy={busy}
+          hint={hint}
+          onMove={(point) => void move(point)}
+          onHint={() => void askHint()}
+          onLeave={() => {
+            setBusy(true);
+            void finish(attempt.id).finally(() => setBusy(false));
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (view === 'dossier' && result) {
+    return (
+      <div className="blueprint-paper min-h-screen text-[#f5ebd6]">
+        <Dossier
+          result={result}
+          mode={mode}
+          busy={busy}
+          commented={commented}
+          discussionUrl={init.discussionUrl}
+          onComment={() => void addComment()}
+          onLobby={() => setView('lobby')}
+          onPrimary={() => {
+            if (mode === 'training') {
+              if (result.result === 'cleared') {
+                setView('lobby');
+                void refresh(true);
+              } else {
+                void enter('training');
+              }
+              return;
+            }
+            if (result.result === 'cleared') {
+              setView('lobby');
+              void refresh(true);
+              return;
+            }
+            if (mode === 'raid' && vault && 'id' in vault)
+              void enter('raid', vault.id);
+            else void enter(mode);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (view === 'builder') {
+    return (
+      <div className="blueprint-paper min-h-screen px-3 py-3 text-[#f5ebd6]">
+        <div className="community-shell">
           <button
             type="button"
-            className="text-left"
-            onClick={() => navigation('discover')}
+            className="px-btn mb-3 px-2 text-xs"
+            onClick={() => setView('lobby')}
           >
-            <span className="px-title block text-[17px] text-[#d4a843]">
-              VAULTLINE
-            </span>
-            <span className="text-[11px] text-[#92abbd]">
-              Community heists · {cycle.id}
-              {isStaticDemo() && (
-                <span className="text-[#2dd4bf]"> · local demo</span>
-              )}
-            </span>
+            ← Lobby
           </button>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              aria-label={`Audio mode: ${audio}`}
-              className="px-btn min-h-[38px] px-2 text-[8px]"
-              onClick={() => setAudio(sound.cycleMode())}
-            >
-              {audio === 'muted' ? 'Mute' : audio === 'sfx' ? '♪ SFX' : '♪ On'}
-            </button>
+          <VaultBuilder
+            draft={init.builder.draft}
+            caseLabel={`#${String(init.vault.caseNumber).padStart(3, '0')}`}
+            canPublish={init.builder.canPublishToday}
+            onSave={async (title, layout) => {
+              const response = await raceApi.saveDraft(
+                init.dayKey,
+                title,
+                layout
+              );
+              await refresh(true);
+              return response.message;
+            }}
+            onPublish={async (title, layout, solution) => {
+              const response = await raceApi.publish(title, layout, solution);
+              showToast(response.message);
+              await refresh(true);
+              setView('lobby');
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const cleared = init.entry !== null && init.entry.clearedAt !== null;
+  const raceTime = init.entry ? init.entry.totalMs + init.entry.penaltyMs : 0;
+  const open = init.entry?.openAttempt ?? null;
+
+  return (
+    <div className="blueprint-paper min-h-screen px-3 py-3 text-[#f5ebd6]">
+      <div className="community-shell flex flex-col gap-3">
+        <TopBar init={init} audio={audio} onAudio={toggleAudio} />
+
+        {error && (
+          <p className="border-2 border-[#fb7185] bg-[#2a0d16] p-2 text-sm text-[#fecdd3]">
+            {error}
+          </p>
+        )}
+
+        <section className="px-panel px-panel--gold flex flex-col gap-3 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="px-label text-[10px] text-[#e6c46e]">
+                TODAY’S VAULT · {init.dayKey}
+              </p>
+              <h1 className="text-2xl leading-tight">{init.vault.title}</h1>
+              <DifficultyChip difficulty={init.vault.difficulty} />
+            </div>
+            <div className="pixel-frame w-24 shrink-0 p-1">
+              <VaultPreview layout={init.vault.layout} />
+            </div>
           </div>
-        </header>
-        {!selected && (
-          <nav className="grid grid-cols-4 gap-1" aria-label="Main navigation">
-            {tabs.map(([id, label]) => (
+          <div className="flex items-center justify-between font-mono text-xs text-[#a8b8cc]">
+            <span>PAR {init.vault.par}</span>
+            {init.leaderboard.crowdVisible && (
+              <span>
+                {init.leaderboard.plays} in today · {init.leaderboard.clears}{' '}
+                cracked
+              </span>
+            )}
+          </div>
+          {cleared && init.entry ? (
+            <>
+              <p className="px-title text-3xl text-[#99f6e4]">
+                {formatRaceTime(raceTime)}
+              </p>
+              <p className="font-mono text-sm text-[#a8b8cc]">
+                {init.entry.attempts}{' '}
+                {init.entry.attempts === 1 ? 'try' : 'tries'} ·{' '}
+                {init.entry.clearMoves ?? 0} moves
+                {init.leaderboard.you
+                  ? ` · rank #${init.leaderboard.you.rank}`
+                  : ''}
+              </p>
               <button
                 type="button"
-                key={id}
-                className={`px-btn min-h-[40px] text-[8px] ${tab === id ? 'px-btn--gold' : ''}`}
-                aria-current={tab === id ? 'page' : undefined}
-                onClick={() => navigation(id)}
+                className="px-btn px-btn--teal min-h-[48px] w-full text-sm"
+                onClick={() => setView('lobby')}
               >
-                {label}
+                Verified for today
               </button>
-            ))}
-          </nav>
-        )}
-        {error && (
-          <div className="px-panel mt-3 p-3 text-sm" role="alert">
-            <p>{error}</p>
+            </>
+          ) : (
             <button
               type="button"
-              className="px-btn mt-2 px-3 py-2 text-[9px]"
-              disabled={busy}
-              onClick={() => void (selected ? resuming() : bootstrap())}
+              className="px-btn px-btn--gold min-h-[48px] w-full text-sm"
+              disabled={busy || !init.user}
+              onClick={() => void enter('race')}
             >
-              {selected ? 'Reconnect' : 'Try connection'}
+              {busy
+                ? 'Opening the vault…'
+                : open
+                  ? 'Resume your run'
+                  : 'Crack the vault'}
             </button>
-          </div>
+          )}
+          {!init.user && (
+            <p className="text-sm text-[#fecdd3]">
+              Sign in to Reddit to enter the race.
+            </p>
+          )}
+          {init.entry && !cleared && (
+            <p className="font-mono text-xs text-[#a8b8cc]">
+              Committed clock: {formatRaceTime(raceTime)} · attempts{' '}
+              {init.entry.attempts} · hints {init.entry.hints}/3
+            </p>
+          )}
+          <p className="text-xs leading-snug text-[#a8b8cc]">
+            One vault for every thief. The clock starts on your first attempt
+            and keeps every retry. Caught runs add 10 seconds; hints add 20.
+          </p>
+        </section>
+
+        {!init.trainingDone && (
+          <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
+            <div>
+              <p className="px-label text-[10px] text-[#99f6e4]">FIRST TIME?</p>
+              <p className="text-sm leading-snug">
+                Practice vault. No clock, no rank, guided first step.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="px-btn px-btn--teal min-h-[42px] px-2 text-xs"
+              disabled={busy}
+              onClick={() => void enter('training')}
+            >
+              Practice
+            </button>
+          </section>
         )}
-        <main className="flex flex-col gap-4 py-4">
-          {!selected && tab === 'discover' && (
+
+        <Leaderboard init={init} />
+
+        <RaidList
+          cards={init.raids}
+          busy={busy}
+          reporting={reporting}
+          onRaid={(card) => void enter('raid', card.id)}
+          onToggleReport={(id) =>
+            setReporting((current) => (current === id ? null : id))
+          }
+          onReport={(id, reason) => void report(id, reason)}
+        />
+
+        <Section
+          title="BUILD A VAULT"
+          action={
+            <span className="font-mono text-xs text-[#92abbd]">
+              {init.builder.published ? 'live' : 'one / day'}
+            </span>
+          }
+        >
+          {init.builder.published ? (
+            <div className="flex flex-col gap-1">
+              <p className="text-sm text-[#f5ebd6]">
+                {init.builder.published.title}
+              </p>
+              <p className="font-mono text-xs text-[#a8b8cc]">
+                {init.builder.published.plays} plays ·{' '}
+                {init.builder.published.clears} cracks ·{' '}
+                {init.builder.published.isCrew
+                  ? 'Crew archive'
+                  : '72h raid window'}
+              </p>
+              <p className="text-xs text-[#92abbd]">
+                Owners never lose loot. Raids pay the raider, not the owner.
+              </p>
+            </div>
+          ) : init.builder.unlocked ? (
             <>
-              <div>
-                <p className="px-label text-[9px] text-[#2dd4bf]">
-                  Create → challenge → reveal
-                </p>
-                <h1 className="mt-1 text-[25px] leading-tight">
-                  Build your vault.
-                  <br />
-                  Challenge the community.
-                  <br />
-                  <span className="text-[#d4a843]">Steal the diamond.</span>
-                </h1>
-                <p className="mt-2 text-sm text-[#a8b8cc]">
-                  One vault to publish. One shot at each rival’s vault.
-                </p>
-              </div>
-              <div className="flex items-center justify-between border-y-2 border-[#203348] py-2 text-[12px]">
-                <span>{cycle.id} · UTC</span>
-                <span>
-                  Reveal in{' '}
-                  <strong className="text-[#e6c46e]">
-                    {formatRemaining(cycle.endsAt - serverNow)}
-                  </strong>
-                </span>
-              </div>
+              <p className="text-sm leading-snug text-[#a8b8cc]">
+                Place walls, guards, lasers and a diamond. Prove your escape,
+                then publish one vault for the raid queue.
+              </p>
+              <button
+                type="button"
+                className="px-btn px-btn--teal min-h-[44px] w-full text-sm"
+                onClick={() => setView('builder')}
+              >
+                Open vault editor
+              </button>
             </>
+          ) : (
+            <p className="text-sm leading-snug text-[#a8b8cc]">
+              Clear today’s vault or finish the practice run to unlock the
+              builder.
+            </p>
           )}
-          {!selected && (tab === 'discover' || tab === 'archive') && (
-            <>
-              {tab === 'archive' && (
-                <>
-                  <div>
-                    <p className="px-label text-[9px] text-[#2dd4bf]">
-                      Daily reveal
-                    </p>
-                    <h1 className="text-2xl">The vault archive</h1>
-                    <p className="text-sm text-[#a8b8cc]">
-                      Replay creator solutions and compare your route.
-                    </p>
-                  </div>
-                  <select
-                    aria-label="Archive date"
-                    className="px-inset min-h-[42px] p-2"
-                    value={archiveDay}
-                    onChange={(e) => setArchiveDay(e.target.value)}
-                  >
-                    {cycles.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.id} · {item.status}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg">
-                  {tab === 'archive' ? 'Revealed vaults' : 'Community vaults'}
-                </h2>
-                <select
-                  aria-label="Sort community vaults"
-                  value={sort}
-                  className="px-inset min-h-[38px] max-w-[52%] px-2 text-sm"
-                  onChange={(e) => {
-                    const value = sorts.find((s) => s[0] === e.target.value);
-                    if (value) setSort(value[0]);
-                  }}
-                >
-                  {visibleSorts.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {loading ? (
-                <p className="py-8 text-center text-sm text-[#b7c4d4]">
-                  Opening the vault ledger…
-                </p>
-              ) : feed.length ? (
-                <div>
-                  {feed.map((vault) => (
-                    <VaultCard
-                      key={vault.id}
-                      vault={vault}
-                      onOpen={(vault) => void openVault(vault)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="py-7 text-center">
-                  <p className="text-lg">
-                    {offline
-                      ? 'Connect to Reddit to find community vaults.'
-                      : tab === 'archive'
-                        ? 'No vaults match this archive filter yet.'
-                        : sort === 'newest'
-                          ? 'The floor is yours.'
-                          : sort === 'attempted'
-                            ? 'No challenges on your record for this day.'
-                            : sort === 'escaped'
-                              ? 'No escapes recorded for this day.'
-                              : 'No vaults match this filter.'}
-                  </p>
-                  <p className="mt-1 text-sm text-[#a8b8cc]">
-                    {tab === 'discover'
-                      ? 'Create a vault and prove an escape to start today’s challenges.'
-                      : 'Published vaults reveal here after UTC midnight.'}
-                  </p>
-                  {tab === 'discover' && (
-                    <button
-                      type="button"
-                      className="px-btn px-btn--gold mt-4 px-5 py-3 text-[10px]"
-                      onClick={() => navigation('create')}
-                    >
-                      Create your vault
-                    </button>
-                  )}
-                </div>
-              )}
-              {nextOffset !== null && (
-                <button
-                  type="button"
-                  className="px-btn py-3 text-[9px]"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const data = await communityApi.feed(
-                        day,
-                        sort,
-                        nextOffset
-                      );
-                      setFeed((prev) => [...prev, ...data.vaults]);
-                      setNextOffset(data.nextOffset);
-                    } catch (e) {
-                      setError(errorText(e));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  More vaults
-                </button>
-              )}
-            </>
-          )}
-          {!selected &&
-            tab === 'create' &&
-            (init?.publishedToday ? (
-              <div className="py-6">
-                <p className="px-label text-[9px] text-[#86efac]">
-                  Vault published
-                </p>
-                <h1 className="mt-2 text-2xl">Your challenge is live.</h1>
-                <p className="mt-2 text-sm text-[#a8b8cc]">
-                  The layout is frozen. See who escaped in My vaults, or
-                  challenge another creator.
-                </p>
-                <button
-                  type="button"
-                  className="px-btn px-btn--gold mt-4 px-4 py-3 text-[9px]"
-                  onClick={() => navigation('profile')}
-                >
-                  Inspect my vault
-                </button>
-              </div>
-            ) : (
-              <VaultBuilder
-                key={cycle.id}
-                draft={init?.draft ?? null}
-                competitionId={cycle.id}
-                canPublish={!!init?.user && !offline}
-                onSave={async (title, layout) => {
-                  const data = await communityApi.saveDraft(
-                    cycle.id,
-                    title,
-                    layout
-                  );
-                  setInit((prev) =>
-                    prev ? { ...prev, draft: data.draft } : prev
-                  );
-                  return data.message;
-                }}
-                onPublish={async (title, layout, solution) => {
-                  const data = await communityApi.publish(
-                    cycle.id,
-                    title,
-                    layout,
-                    solution
-                  );
-                  setInit((prev) =>
-                    prev ? { ...prev, publishedToday: data.vault.id } : prev
-                  );
-                  setSelected(data.vault);
-                  setAttempt(null);
-                  sound.playCleared();
-                }}
-              />
-            ))}
-          {!selected && tab === 'profile' && (
-            <>
-              <div>
-                <p className="px-label text-[9px] text-[#2dd4bf]">
-                  Your community record
-                </p>
-                <h1 className="text-2xl">
-                  {init?.user ? `u/${init.user.username}` : 'Sign in to Reddit'}
-                </h1>
-              </div>
-              <div className="profile-counters">
-                {[
-                  [mainProfile.vaultsCreated, 'Created'],
-                  [mainProfile.published, 'Published'],
-                  [mainProfile.successfulHeists, 'Escaped'],
-                  [mainProfile.failedChallenges, 'Failed'],
-                  [mainProfile.uniqueVaultsChallenged, 'Challenged'],
-                ].map(([value, label]) => (
-                  <div key={label}>
-                    <strong>{value}</strong>
-                    <span>{label}</span>
-                  </div>
-                ))}
-              </div>
-              <h2 className="text-lg">My published vaults</h2>
-              {profile?.vaults.length ? (
-                profile.vaults.map((v) => (
-                  <VaultCard
-                    key={v.id}
-                    vault={v}
-                    onOpen={(v) => void openVault(v)}
-                  />
-                ))
-              ) : (
-                <p className="text-sm text-[#a8b8cc]">
-                  Your published vaults and their real challenge statistics
-                  appear here.
-                </p>
-              )}
-              {profile?.nextOffset !== null &&
-                profile?.nextOffset !== undefined && (
-                  <button
-                    type="button"
-                    className="px-btn py-2 text-[9px]"
-                    onClick={async () => {
-                      try {
-                        const data = await communityApi.profile(
-                          profile.nextOffset ?? 0
-                        );
-                        setProfile({
-                          ...data,
-                          vaults: [...profile.vaults, ...data.vaults],
-                        });
-                      } catch (e) {
-                        setError(errorText(e));
-                      }
-                    }}
-                  >
-                    Older vaults
-                  </button>
-                )}
-              <div className="mt-3 flex items-center justify-between">
-                <h2 className="text-lg">Community activity</h2>
-                <select
-                  aria-label="Leaderboard category"
-                  value={leaderCategory}
-                  className="px-inset p-2 text-sm"
-                  onChange={(e) =>
-                    setLeaderCategory(
-                      e.target.value === 'published' ? 'published' : 'heists'
-                    )
-                  }
-                >
-                  <option value="heists">Successful heists</option>
-                  <option value="published">Vaults published</option>
-                </select>
-              </div>
-              {leaders.length ? (
-                <ol>
-                  {leaders.map((leader, i) => (
-                    <li
-                      key={leader.username}
-                      className="flex justify-between border-b border-[#24384e] py-2 text-sm"
-                    >
-                      <span>
-                        {i + 1}. u/{leader.username}
-                        {leader.isYou ? ' · you' : ''}
-                      </span>
-                      <strong>
-                        {leaderCategory === 'heists'
-                          ? leader.successfulHeists
-                          : leader.published}
-                      </strong>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="text-sm text-[#a8b8cc]">
-                  No verified activity yet.
-                </p>
-              )}
-            </>
-          )}
-          {selected && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  className="px-btn min-h-[36px] px-3 text-[9px]"
-                  onClick={() => {
-                    setSelected(null);
-                    setAttempt(null);
-                    setError('');
-                    setConfirmEnd(false);
-                    setNeedsSync(false);
-                    setRefreshKey((n) => n + 1);
-                  }}
-                >
-                  ← Vaults
-                </button>
-                <span className="text-xs text-[#a8b8cc]">
-                  {selected.competitionId} ·{' '}
-                  {selected.isOwn
-                    ? 'Your vault'
-                    : `u/${selected.creator.username}`}
-                </span>
-              </div>
-              <div>
-                <p className="px-label text-[8px] text-[#d4a843]">
-                  {selected.isOwn
-                    ? 'Creator briefing'
-                    : inProgress
-                      ? 'Official attempt · no retries'
-                      : attempt
-                        ? 'Heist debrief'
-                        : 'Challenge briefing'}
-                </p>
-                <h1 className="text-xl">{selected.title}</h1>
-              </div>
-              {selected.reveal ? (
-                <VaultReveal vault={{ ...selected, attempt }} />
-              ) : (
-                <>
-                  {attempt && (
-                    <div className="flex items-center justify-between gap-2 border-y-2 border-[#24384e] py-2 text-[12px]">
-                      <span>
-                        Moves <strong>{state?.turn}</strong>
-                      </span>
-                      <span>
-                        {state?.hasLoot
-                          ? '◆ Diamond secured'
-                          : '◇ Find diamond'}
-                      </span>
-                      <span className="text-[#e6c46e]">
-                        {inProgress
-                          ? formatRemaining(attempt.deadline - serverNow)
-                          : attempt.status.toUpperCase()}
-                      </span>
-                    </div>
-                  )}
-                  <VaultBoard
-                    floor={asFloor(selected.layout, selected.title)}
-                    playerPos={state?.pos ?? selected.layout.start}
-                    playerRoute={state?.route}
-                    turn={state?.turn ?? 0}
-                    hasLoot={state?.hasLoot ?? false}
-                    hasBonus={state?.hasBonus ?? false}
-                    status={state?.status ?? 'playing'}
-                    caughtBy={state?.caughtBy}
-                    showGhost={false}
-                    interactive={inProgress && !busy && !error}
-                    onCellTap={(point) => void perform(point)}
-                  />
-                  {inProgress && state && (
-                    <>
-                      <p className="text-center text-[12px] text-[#c4cfdd]">
-                        {busy
-                          ? 'Saving move…'
-                          : state.hasLoot
-                            ? 'Diamond secured. Reach the green exit.'
-                            : 'Tap adjacent tiles. Tap yourself to wait.'}
-                      </p>
-                      <div className="movement-pad">
-                        {(
-                          [
-                            ['←', -1, 0],
-                            ['↑', 0, -1],
-                            ['Wait', 0, 0],
-                            ['↓', 0, 1],
-                            ['→', 1, 0],
-                          ] satisfies Array<[string, number, number]>
-                        ).map(([label, dx, dy]) => (
-                          <button
-                            type="button"
-                            key={label}
-                            className="px-btn min-h-[42px] text-sm"
-                            disabled={busy || !!error || expired}
-                            onClick={() =>
-                              void perform({
-                                x: state.pos.x + dx,
-                                y: state.pos.y + dy,
-                              })
-                            }
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex justify-between gap-2 text-xs text-[#8fa2b9]">
-                        <span>Refresh resumes this exact run.</span>
-                        <button
-                          type="button"
-                          className="underline"
-                          disabled={busy}
-                          onClick={() => {
-                            if (confirmEnd) void perform('abandon');
-                            else setConfirmEnd(true);
-                          }}
-                        >
-                          {confirmEnd ? 'Confirm end attempt' : 'End attempt'}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {!attempt && !selected.isOwn && (
-                    <>
-                      <p className="text-sm text-[#bdc9d8]">
-                        One official attempt. Start consumes it immediately. You
-                        can resume the same run for 30 minutes, until UTC
-                        midnight. An abandoned run counts as failed.
-                      </p>
-                      <button
-                        type="button"
-                        className="px-btn px-btn--gold min-h-[46px] text-[10px]"
-                        disabled={busy || !init?.user}
-                        onClick={async () => {
-                          setBusy(true);
-                          setError('');
-                          try {
-                            const data = await communityApi.start(selected.id);
-                            setSelected(data.vault);
-                            setAttempt(data.attempt);
-                            setOffset(data.serverNow - Date.now());
-                          } catch (e) {
-                            setError(errorText(e));
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                      >
-                        {init?.user
-                          ? 'Begin official attempt'
-                          : 'Sign in to Reddit to challenge'}
-                      </button>
-                    </>
-                  )}
-                  {selected.isOwn && (
-                    <p className="text-sm text-[#a8b8cc]">
-                      Your vault is immutable. The creator’s route reveals at
-                      00:00 UTC. You cannot make an official attempt on your own
-                      vault.
-                    </p>
-                  )}
-                </>
-              )}
-              {attempt && !inProgress && (
-                <section
-                  className={`px-panel p-4 ${attempt.status === 'escaped' ? 'px-panel--green' : ''}`}
-                >
-                  <p className="px-label text-[10px] text-[#d4a843]">
-                    {attempt.status === 'escaped'
-                      ? 'ESCAPED'
-                      : attempt.status === 'caught'
-                        ? 'CAUGHT'
-                        : 'ATTEMPT ENDED'}
-                  </p>
-                  <p className="mt-2 text-sm">
-                    {attempt.state.turn} moves ·{' '}
-                    {attempt.state.hasLoot
-                      ? 'Diamond collected'
-                      : 'Diamond not collected'}{' '}
-                    · {attempt.state.usedVent ? 'Used a vent' : 'No vents used'}
-                  </p>
-                  <p className="mt-2 text-sm text-[#a8b8cc]">
-                    This official attempt is consumed. Other creators’ vaults
-                    are still open to you.
-                  </p>
-                  <button
-                    type="button"
-                    className="px-btn px-btn--gold mt-3 min-h-[42px] w-full text-[9px]"
-                    onClick={() => navigation('discover')}
-                  >
-                    Explore another vault
-                  </button>
-                  <button
-                    type="button"
-                    className="px-btn mt-2 min-h-[40px] w-full text-[9px]"
-                    onClick={async () => {
-                      const text = `VAULTLINE · ${selected.title} by u/${selected.creator.username} · ${attempt.status.toUpperCase()} · ${attempt.state.turn} moves · ${selected.competitionId}`;
-                      try {
-                        await navigator.clipboard.writeText(text);
-                        showToast('Heist card copied.');
-                      } catch {
-                        showToast(text);
-                      }
-                    }}
-                  >
-                    Copy result card
-                  </button>
-                </section>
-              )}
-              {!inProgress && (
-                <div className="border-t-2 border-[#24384e] pt-3">
-                  <p className="text-sm text-[#b5c4d5]">
-                    {selected.stats.challengers} unique challengers ·{' '}
-                    {selected.stats.escaped} escapes · {selected.stats.failed}{' '}
-                    failed · {selected.stats.inProgress} in progress
-                  </p>
-                  {!selected.reveal && (
-                    <p className="mt-1 text-xs text-[#e6c46e]">
-                      Creator solution remains private until UTC midnight.
-                    </p>
-                  )}
-                </div>
-              )}
-              {init?.discussionUrl && (
-                <button
-                  type="button"
-                  className="px-btn min-h-[40px] text-[9px]"
-                  onClick={() => {
-                    if (init.discussionUrl) navigateTo(init.discussionUrl);
-                  }}
-                >
-                  Discuss in Reddit comments ↗
-                </button>
-              )}
-            </>
-          )}
-        </main>
+        </Section>
+
+        {init.vaultOfTheDay && (
+          <section className="px-panel flex flex-col gap-1 p-3">
+            <p className="px-label text-[10px] text-[#e6c46e]">
+              VAULT OF THE DAY
+            </p>
+            <p className="text-sm text-[#f5ebd6]">
+              {init.vaultOfTheDay.title} by {init.vaultOfTheDay.author}
+            </p>
+            <p className="font-mono text-xs text-[#a8b8cc]">
+              {init.vaultOfTheDay.plays} verified plays
+            </p>
+          </section>
+        )}
+
+        <section className="px-panel flex flex-col gap-1 p-3">
+          <p className="px-label text-[10px] text-[#e6c46e]">YOUR RECORD</p>
+          <div className="profile-counters">
+            <div>
+              <strong>{init.profile.streak}</strong>
+              <span className="text-xs text-[#a8b8cc]">day streak</span>
+            </div>
+            <div>
+              <strong>{init.profile.clearedDays}</strong>
+              <span className="text-xs text-[#a8b8cc]">cleared days</span>
+            </div>
+            <div>
+              <strong>{init.profile.raidsCleared}</strong>
+              <span className="text-xs text-[#a8b8cc]">raids cracked</span>
+            </div>
+            <div>
+              <strong>{init.profile.published}</strong>
+              <span className="text-xs text-[#a8b8cc]">vaults built</span>
+            </div>
+          </div>
+          <p className="font-mono text-xs text-[#a8b8cc]">
+            {init.profile.rankTitle} · {init.profile.xp} XP
+            {init.profile.bestMs !== null
+              ? ` · best ${formatRaceTime(init.profile.bestMs)}`
+              : ''}
+          </p>
+        </section>
+
+        <p className="pb-4 text-center text-sm leading-snug text-[#cfe8ff]">
+          {init.payoff}
+        </p>
+        {isStaticDemo() && (
+          <p className="pb-4 text-center font-mono text-xs text-[#2dd4bf]">
+            PLAYABLE DEMO · LOCAL SESSION ONLY
+          </p>
+        )}
       </div>
     </div>
   );

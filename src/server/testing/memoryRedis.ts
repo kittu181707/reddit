@@ -34,6 +34,20 @@ export function createMemoryRedis() {
     async set(key, value) {
       set(key, value);
     },
+    async incrBy(key, amount) {
+      const value = Number(values.get(key) ?? '0') + amount;
+      set(key, String(value));
+      return value;
+    },
+    async expire() {},
+    async del(...keys) {
+      for (const key of keys) {
+        values.delete(key);
+        hashes.delete(key);
+        sorted.delete(key);
+        bump(key);
+      }
+    },
     async hGetAll(key) {
       return { ...hashes.get(key) };
     },
@@ -46,13 +60,32 @@ export function createMemoryRedis() {
         entries = entries.filter(
           (e) => e.score >= Number(start) && e.score <= Number(stop)
         );
-      else entries = entries.slice(Number(start), Number(stop) + 1);
+      else {
+        const end = Number(stop);
+        entries = entries.slice(
+          Number(start),
+          end === -1 ? undefined : end + 1
+        );
+      }
       if (options?.limit)
         entries = entries.slice(
           options.limit.offset,
           options.limit.offset + options.limit.count
         );
       return entries;
+    },
+    async zRank(key, member) {
+      const entries = [...(sorted.get(key) ?? new Map<string, number>())]
+        .map(([id, score]) => ({ member: id, score }))
+        .sort((a, b) => a.score - b.score || a.member.localeCompare(b.member));
+      const index = entries.findIndex((entry) => entry.member === member);
+      return index < 0 ? null : index;
+    },
+    async zScore(key, member) {
+      return sorted.get(key)?.get(member) ?? null;
+    },
+    async zCard(key) {
+      return sorted.get(key)?.size ?? 0;
     },
     async watch(...keys) {
       activeTransactions++;

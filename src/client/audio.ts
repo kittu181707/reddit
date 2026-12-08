@@ -74,7 +74,7 @@ class SoundEngine {
   private tension = 0.15;
   private smoothedTension = 0.15;
   private lastNearMiss = 0;
-  private modeValue: AudioMode = 'full';
+  private modeValue: AudioMode = 'sfx';
 
   constructor() {
     this.modeValue = this.loadMode();
@@ -115,14 +115,14 @@ class SoundEngine {
   }
 
   private loadMode(): AudioMode {
-    if (typeof window === 'undefined') return 'full';
+    if (typeof window === 'undefined') return 'sfx';
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw === 'full' || raw === 'sfx' || raw === 'muted') return raw;
     } catch {
       // localStorage can be blocked inside the iframe
     }
-    return 'full';
+    return 'sfx';
   }
 
   private saveMode(mode: AudioMode): void {

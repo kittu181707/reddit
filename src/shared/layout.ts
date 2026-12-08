@@ -6,7 +6,6 @@ import {
   stepFloor,
   type PlayState,
 } from './engine';
-import { PRESET_VAULT_TITLES } from './motifs';
 import type {
   Direction,
   FloorConfig,
@@ -25,7 +24,6 @@ export const VAULT_LIMITS = {
   frames: 8,
   actions: 200,
 };
-export const ATTEMPT_DURATION_MS = 30 * 60 * 1000;
 export type VaultLayout = {
   size: 8;
   start: Point;
@@ -37,97 +35,7 @@ export type VaultLayout = {
   lasers: LaserSpec[];
   guards: GuardSpec[];
 };
-export type Competition = {
-  id: string;
-  startsAt: number;
-  endsAt: number;
-  status: 'open' | 'revealed' | 'archived';
-};
-export type CommunityUser = {
-  id: string;
-  username: string;
-  avatarUrl: string | null;
-};
-export type VaultStats = {
-  challengers: number;
-  escaped: number;
-  caught: number;
-  abandoned: number;
-  inProgress: number;
-  failed: number;
-  escapePct: number | null;
-};
-export type AttemptStatus = 'in_progress' | 'escaped' | 'caught' | 'abandoned';
-export type ChallengeAttempt = {
-  id: string;
-  vaultId: string;
-  competitionId: string;
-  startedAt: number;
-  completedAt: number | null;
-  deadline: number;
-  status: AttemptStatus;
-  revision: number;
-  state: PlayState;
-};
-export type PublicVault = {
-  id: string;
-  title: string;
-  creator: CommunityUser;
-  competitionId: string;
-  publishedAt: number;
-  status: 'published' | 'revealed' | 'archived';
-  layout: VaultLayout;
-  stats: VaultStats;
-  isOwn: boolean;
-  attempt: ChallengeAttempt | null;
-  reveal: { actions: Point[]; route: Point[] } | null;
-};
-export type CommunityProfile = {
-  vaultsCreated: number;
-  published: number;
-  successfulHeists: number;
-  failedChallenges: number;
-  uniqueVaultsChallenged: number;
-};
-export type VaultDraft = {
-  title: string;
-  layout: VaultLayout;
-  competitionId: string;
-  updatedAt: number;
-};
-export type FeedSort =
-  'newest' | 'challenged' | 'unbeaten' | 'attempted' | 'escaped';
-export type CommunityInit = {
-  type: 'community-init';
-  serverNow: number;
-  competition: Competition;
-  user: CommunityUser | null;
-  postId: string | null;
-  discussionUrl: string | null;
-  profile: CommunityProfile;
-  draft: VaultDraft | null;
-  publishedToday: string | null;
-};
-export type VaultFeed = {
-  vaults: PublicVault[];
-  nextOffset: number | null;
-  competition: Competition;
-  serverNow: number;
-};
-export type ProfileResponse = {
-  user: CommunityUser | null;
-  stats: CommunityProfile;
-  vaults: PublicVault[];
-  nextOffset: number | null;
-};
-export type CommunityLeaders = {
-  username: string;
-  successfulHeists: number;
-  published: number;
-  isYou: boolean;
-}[];
-
-export function competitionAt(now: number, day?: string): Competition {
+export function competitionAt(now: number, day?: string) {
   const id = day ?? new Date(now).toISOString().slice(0, 10);
   const startsAt = Date.parse(`${id}T00:00:00.000Z`);
   const endsAt = startsAt + 86400000;
@@ -137,10 +45,10 @@ export function competitionAt(now: number, day?: string): Competition {
     endsAt,
     status:
       now < endsAt
-        ? 'open'
+        ? ('open' as const)
         : now - endsAt < 7 * 86400000
-          ? 'revealed'
-          : 'archived',
+          ? ('revealed' as const)
+          : ('archived' as const),
   };
 }
 export function validDay(value: unknown): value is string {
@@ -173,8 +81,18 @@ function direction(value: unknown): value is Direction {
   return value === 'N' || value === 'E' || value === 'S' || value === 'W';
 }
 const keyOf = (p: Point) => `${p.x},${p.y}`;
+
 export function parseLayout(
-  raw: unknown
+  raw: unknown,
+  limits: {
+    walls: number;
+    vents: number;
+    guards: number;
+    lasers: number;
+    hazards: number;
+    frames: number;
+    actions: number;
+  } = VAULT_LIMITS
 ): { ok: true; layout: VaultLayout } | { ok: false; message: string } {
   const bad = (message: string): { ok: false; message: string } => ({
     ok: false,
@@ -193,14 +111,14 @@ export function parseLayout(
   )
     return bad('Vault objects are missing.');
   if (
-    raw.walls.length > VAULT_LIMITS.walls ||
-    raw.vents.length > VAULT_LIMITS.vents ||
-    raw.guards.length > VAULT_LIMITS.guards ||
-    raw.lasers.length > VAULT_LIMITS.lasers ||
-    raw.guards.length + raw.lasers.length > VAULT_LIMITS.hazards
+    raw.walls.length > limits.walls ||
+    raw.vents.length > limits.vents ||
+    raw.guards.length > limits.guards ||
+    raw.lasers.length > limits.lasers ||
+    raw.guards.length + raw.lasers.length > limits.hazards
   )
     return bad(
-      'Object limit exceeded. Use up to 20 walls, 3 vent pairs, 4 guards and 8 total hazards (6 lasers max).'
+      `Object limit exceeded. Use up to ${limits.walls} walls, ${limits.vents} vent pairs, ${limits.guards} guards and ${limits.hazards} total hazards (${limits.lasers} lasers max).`
     );
   const occupied = new Set<string>();
   const reserve = (p: Point) => {
@@ -273,7 +191,7 @@ export function parseLayout(
       (g.range !== 1 && g.range !== 2) ||
       !Array.isArray(g.frames) ||
       g.frames.length < 1 ||
-      g.frames.length > VAULT_LIMITS.frames
+      g.frames.length > limits.frames
     )
       return bad('Guards need range 1 or 2 and 1–8 patrol frames.');
     const frames: GuardSpec['frames'] = [];
@@ -313,12 +231,12 @@ export function parseLayout(
 
 export function asFloor(
   layout: VaultLayout,
-  title = 'Community vault'
+  title = 'Daily vault'
 ): FloorConfig {
   return {
     ...layout,
     floorIndex: 1,
-    motifId: 'community',
+    motifId: 'vault',
     title,
     hint: 'Collect the diamond, then reach the exit.',
     par: 30,
@@ -387,32 +305,18 @@ export function emptyLayout(): VaultLayout {
     guards: [],
   };
 }
-export function emptyProfile(): CommunityProfile {
-  return {
-    vaultsCreated: 0,
-    published: 0,
-    successfulHeists: 0,
-    failedChallenges: 0,
-    uniqueVaultsChallenged: 0,
-  };
-}
+export const PRESET_VAULT_TITLES = [
+  'Velvet Vault',
+  'Shadow Switchback',
+  'Copper Treasury',
+  'Brass Annex',
+  'Midnight Safehouse',
+  'Silent Corridor',
+  'Obsidian Key',
+  'Amber Deadbolt',
+  'Iron Meridian',
+  'Crimson Chime',
+] as const;
 export function allowedTitle(raw: unknown): string | null {
   return PRESET_VAULT_TITLES.find((title) => title === raw) ?? null;
-}
-export function vaultStats(counts: Record<string, string>): VaultStats {
-  const count = (k: string) => Math.max(0, Number(counts[k]) || 0);
-  const challengers = count('challengers'),
-    escaped = count('escaped'),
-    caught = count('caught'),
-    abandoned = count('abandoned');
-  const finished = escaped + caught + abandoned;
-  return {
-    challengers,
-    escaped,
-    caught,
-    abandoned,
-    failed: caught + abandoned,
-    inProgress: Math.max(0, challengers - finished),
-    escapePct: finished >= 5 ? Math.round((escaped / finished) * 100) : null,
-  };
 }

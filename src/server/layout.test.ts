@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createInitialPlayState, stepFloor } from '../shared/engine';
+import {
+  asFloor,
+  emptyLayout,
+  parseLayout,
+  validateSolution,
+  type VaultLayout,
+} from '../shared/layout';
+import { layoutHash, trainingVault } from '../shared/race';
+
+function tinyLayout(): VaultLayout {
+  return {
+    ...emptyLayout(),
+    start: { x: 1, y: 1 },
+    loot: { x: 2, y: 1 },
+    exit: { x: 1, y: 0 },
+  };
+}
+
+function horizontalMirror(layout: VaultLayout): VaultLayout {
+  const point = (p: { x: number; y: number }) => ({
+    x: 7 - p.x,
+    y: p.y,
+  });
+  return {
+    ...layout,
+    start: point(layout.start),
+    loot: point(layout.loot),
+    exit: point(layout.exit),
+    bonus: layout.bonus ? point(layout.bonus) : null,
+    walls: layout.walls.map(point),
+    vents: layout.vents.map((v) => ({ a: point(v.a), b: point(v.b) })),
+    lasers: layout.lasers.map((l) => ({
+      x: 7 - l.x,
+      y: l.y,
+      period: l.period,
+      onSteps: [...l.onSteps],
+    })),
+    guards: layout.guards.map((g) => ({
+      ...g,
+      frames: g.frames.map((f) => ({
+        x: 7 - f.x,
+        y: f.y,
+        dir: f.dir === 'E' ? 'W' : f.dir === 'W' ? 'E' : f.dir,
+      })),
+    })),
+  };
+}
+
+void test('parseLayout accepts a fair 8x8 vault and rejects broken geometry', () => {
+  const training = trainingVault().race.layout;
+  assert.equal(parseLayout(training).ok, true);
+
+  const onWall = {
+    ...training,
+    walls: [...training.walls, { ...training.start }],
+  };
+  assert.equal(parseLayout(onWall).ok, false);
+
+  const outside = {
+    ...training,
+    exit: { x: 8, y: 0 },
+  };
+  assert.equal(parseLayout(outside).ok, false);
+
+  const missing = {
+    ...training,
+    walls: Array.from({ length: 21 }, (_, i) => ({
+      x: i % 8,
+      y: Math.floor(i / 8),
+    })),
+  };
+  assert.equal(parseLayout(missing).ok, false);
+});
+
+void test('validateSolution rejects wrong and non-adjacent routes', () => {
+  const layout = trainingVault().race.layout;
+  const best = trainingVault().race.metrics.bestInputs;
+  const good = validateSolution(layout, best);
+  assert.equal(good.ok, true);
+
+  const bad = validateSolution(layout, [{ x: 7, y: 7 }]);
+  assert.equal(bad.ok, false);
+
+  const incomplete = validateSolution(layout, best.slice(0, 2));
+  assert.equal(incomplete.ok, false);
+});
+
+void test('layoutHash ignores rotation and mirror symmetry', () => {
+  const layout = trainingVault().race.layout;
+  assert.equal(layoutHash(layout), layoutHash(horizontalMirror(layout)));
+});
+
+void test('engine collects loot before opening the exit', () => {
+  const layout = tinyLayout();
+  const parsed = parseLayout(layout);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const floor = asFloor(parsed.layout);
+  let state = createInitialPlayState(floor);
+
+  const east = stepFloor(floor, state, { x: 2, y: 1 });
+  assert.equal(east.event, 'loot');
+  assert.equal(east.nextState.hasLoot, true);
+  state = east.nextState;
+
+  const west = stepFloor(floor, state, { x: 1, y: 1 });
+  assert.equal(west.nextState.status, 'playing');
+  state = west.nextState;
+
+  const north = stepFloor(floor, state, { x: 1, y: 0 });
+  assert.equal(north.event, 'cleared');
+  assert.equal(north.nextState.status, 'cleared');
+});
+
+void test('exit stays locked until the diamond is collected', () => {
+  const layout = tinyLayout();
+  const parsed = parseLayout(layout);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const floor = asFloor(parsed.layout);
+  const state = createInitialPlayState(floor);
+  const blocked = stepFloor(floor, state, { x: 1, y: 0 });
+  assert.equal(blocked.nextState.status, 'playing');
+});
+
+void test('laser timing catches a thief on the active turn', () => {
+  const layout = emptyLayout();
+  layout.walls = [];
+  layout.start = { x: 0, y: 0 };
+  layout.loot = { x: 7, y: 7 };
+  layout.exit = { x: 6, y: 7 };
+  layout.lasers = [{ x: 1, y: 0, period: 2, onSteps: [1] }];
+  const parsed = parseLayout(layout);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const floor = asFloor(parsed.layout);
+  const state = createInitialPlayState(floor);
+  const result = stepFloor(floor, state, { x: 1, y: 0 });
+  assert.equal(result.event, 'caught');
+  assert.equal(result.nextState.status, 'caught');
+  assert.equal(result.nextState.caughtBy, 'laser');
+});
+
+void test('vent travel moves the thief to the paired grate', () => {
+  const layout = tinyLayout();
+  layout.vents = [{ a: { x: 1, y: 2 }, b: { x: 6, y: 6 } }];
+  const parsed = parseLayout(layout);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const floor = asFloor(parsed.layout);
+  const state = createInitialPlayState(floor);
+  const result = stepFloor(floor, state, { x: 1, y: 2 });
+  assert.equal(result.event, 'vent');
+  assert.deepEqual(result.nextState.pos, { x: 6, y: 6 });
+  assert.equal(result.nextState.hasLoot, false);
+});

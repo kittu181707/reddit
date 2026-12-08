@@ -3,17 +3,17 @@ import {
   asFloor,
   emptyLayout,
   parseLayout,
+  PRESET_VAULT_TITLES,
   VAULT_LIMITS,
-  type VaultDraft,
   type VaultLayout,
-} from '../../shared/community';
+} from '../../shared/layout';
 import {
   createInitialPlayState,
   samePoint,
   stepFloor,
   type PlayState,
 } from '../../shared/engine';
-import { PRESET_VAULT_TITLES } from '../../shared/motifs';
+import type { BuilderDraft } from '../../shared/raceApi';
 import type { Direction, GuardFrame, Point } from '../../shared/types';
 import { sound } from '../audio';
 import { VaultBoard } from './VaultBoard';
@@ -30,8 +30,8 @@ type Brush =
   | 'ruby'
   | 'erase';
 type Props = {
-  draft: VaultDraft | null;
-  competitionId: string;
+  draft: BuilderDraft | null;
+  caseLabel: string;
   canPublish: boolean;
   onSave: (title: string, layout: VaultLayout) => Promise<string>;
   onPublish: (
@@ -56,7 +56,7 @@ const toolbar: Array<[Brush, string]> = [
 
 export const VaultBuilder = ({
   draft,
-  competitionId,
+  caseLabel,
   canPublish,
   onSave,
   onPublish,
@@ -355,7 +355,7 @@ export const VaultBuilder = ({
       <div className="flex items-center justify-between gap-2">
         <div>
           <p className="px-label text-[9px] text-[#d4a843]">
-            Vault architect · {competitionId}
+            Vault architect · {caseLabel}
           </p>
           <h1 className="text-xl">Create your vault</h1>
         </div>

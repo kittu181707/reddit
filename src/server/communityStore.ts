@@ -1,30 +1,94 @@
+import type { PlayState } from '../shared/engine';
+import type { VaultLayout } from '../shared/layout';
 import type {
-  ChallengeAttempt,
-  CommunityUser,
-  VaultLayout,
-} from '../shared/community';
+  AttemptMode,
+  AttemptStatus,
+  BuilderDraft,
+  ProfileView,
+  PublicUser,
+  RaidTopRow,
+} from '../shared/raceApi';
+import type { Difficulty } from '../shared/race';
 import type { Point } from '../shared/types';
 
-export type StoredVault = {
+export type StoredAttempt = {
+  id: string;
+  mode: AttemptMode;
+  vaultId: string;
+  dayKey: string;
+  userId: string;
+  username: string;
+  startedAt: number;
+  expiresAt?: number;
+  status: AttemptStatus;
+  state: PlayState;
+  actions: Point[];
+  vaultLayout: VaultLayout;
+  layoutTitle: string;
+  difficulty: Difficulty;
+  trainingFirstStep: Point | null;
+  settled: boolean;
+  finishedAt: number | null;
+};
+
+export type StoredRaceEntry = {
+  dayKey: string;
+  userId: string;
+  username: string;
+  totalMs: number;
+  penaltyMs: number;
+  attempts: number;
+  caught: number;
+  hints: number;
+  clearedAt: number | null;
+  clearMoves: number | null;
+  openAttemptId: string | null;
+};
+
+export type StoredRaidVault = {
   id: string;
   title: string;
-  creator: CommunityUser;
-  competitionId: string;
-  publishedAt: number;
   layout: VaultLayout;
+  author: PublicUser;
+  publishedAt: number;
+  dayKey: string;
+  difficulty: Difficulty;
+  par: number;
+  metrics: {
+    optimalSolutions: number;
+    nearOptimalSolutions: number;
+    decoyBranches: number;
+  };
   solution: Point[];
   solutionRoute: Point[];
-  validation: 'verified';
-  postId: string | null;
+  isCrew: boolean;
+  hidden: boolean;
 };
-export type StoredAttempt = ChallengeAttempt & {
+
+export type StoredRaidResult = {
   userId: string;
-  lastCommand: {
-    id: string;
-    revision: number;
-    target: Point | 'abandon';
-  } | null;
+  username: string;
+  timeMs: number;
+  clearedAt: number;
 };
+
+export type StoredProfile = ProfileView & {
+  lastClearDay: string | null;
+};
+
+export type StoredModLog = {
+  at: number;
+  action: 'report' | 'hide' | 'publish';
+  vaultId: string;
+  userId: string;
+  reason: string;
+};
+
+export type StoredCrewStats = {
+  plays: number;
+  clears: number;
+};
+
 type IndexMember = { member: string; score: number };
 export type StoreTransaction = {
   multi(): Promise<void>;
@@ -41,6 +105,9 @@ export type CommunityRedis = {
   get(key: string): Promise<string | null | undefined>;
   mGet(keys: string[]): Promise<(string | null)[]>;
   set(key: string, value: string): Promise<unknown>;
+  incrBy(key: string, amount: number): Promise<number>;
+  expire(key: string, seconds: number): Promise<void>;
+  del(...keys: string[]): Promise<unknown>;
   hGetAll(key: string): Promise<Record<string, string>>;
   zRange(
     key: string,
@@ -52,29 +119,45 @@ export type CommunityRedis = {
       limit?: { offset: number; count: number };
     }
   ): Promise<IndexMember[]>;
+  zRank(key: string, member: string): Promise<number | null | undefined>;
+  zScore(key: string, member: string): Promise<number | null | undefined>;
+  zCard(key: string): Promise<number>;
   watch(...keys: string[]): Promise<StoreTransaction>;
 };
 export const storeKeys = {
-  vault: (id: string) => `vl2:vault:${id}`,
-  draft: (day: string, user: string) => `vl2:draft:${day}:${user}`,
-  published: (day: string, user: string) => `vl2:published:${day}:${user}`,
-  attempt: (id: string, user: string) => `vl2:attempt:${id}:${user}`,
-  stats: (id: string) => `vl2:stats:${id}`,
-  profile: (user: string) => `vl2:profile:${user}`,
-  user: (user: string) => `vl2:user:${user}`,
-  feed: (day: string, sort = 'newest') => `vl2:feed:${day}:${sort}`,
-  viewerFeed: (day: string, user: string, sort: 'attempted' | 'escaped') =>
-    `vl2:viewer-feed:${day}:${user}:${sort}`,
-  mine: (user: string) => `vl2:mine:${user}`,
-  deadlines: 'vl2:deadlines',
-  cycles: 'vl2:cycles',
-  leaders: (category: string) => `vl2:leaders:${category}`,
+  user: (user: string) => `vl3:user:${user}`,
+  profile: (user: string) => `vl3:profile:${user}`,
+  dayVault: (day: string) => `vl3:day:${day}:vault`,
+  dayHash: (day: string, hash: string) => `vl3:day:${day}:hash:${hash}`,
+  dayHashes: (day: string) => `vl3:day:${day}:hashes`,
+  dayEntry: (day: string, user: string) => `vl3:day:${day}:entry:${user}`,
+  dayOpen: (day: string, user: string) => `vl3:day:${day}:open:${user}`,
+  dayScores: (day: string) => `vl3:day:${day}:scores`,
+  dayStats: (day: string) => `vl3:day:${day}:stats`,
+  dayBuilt: (day: string, user: string) => `vl3:day:${day}:built:${user}`,
+  attempt: (id: string) => `vl3:attempt:${id}`,
+  resultComment: (id: string) => `vl3:result-comment:${id}`,
+  attemptExpiry: 'vl3:attempt:expiry',
+  trainingOpen: (user: string) => `vl3:training:open:${user}`,
+  rate: (user: string, action: string, minute: number) =>
+    `vl3:rate:${user}:${action}:${minute}`,
+  draft: (day: string, user: string) => `vl3:draft:${day}:${user}`,
+  raidIndex: 'vl3:raid:index',
+  raidVault: (id: string) => `vl3:raid:vault:${id}`,
+  raidOpen: (vault: string, user: string) => `vl3:raid:open:${vault}:${user}`,
+  raidScores: (vault: string) => `vl3:raid:scores:${vault}`,
+  raidStats: (vault: string) => `vl3:raid:stats:${vault}`,
+  raidPlayed: (user: string) => `vl3:raid:played:${user}`,
+  raidReports: (vault: string) => `vl3:raid:reports:${vault}`,
+  raidHidden: (vault: string) => `vl3:raid:hidden:${vault}`,
+  raidCrewStats: (vault: string) => `vl3:raid:crew-stats:${vault}`,
+  modlog: 'vl3:modlog',
 };
 export class CommunityError extends Error {
-  public status: 400 | 401 | 403 | 404 | 409 | 410 | 503;
+  public status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503;
   constructor(
     message: string,
-    status: 400 | 401 | 403 | 404 | 409 | 410 | 503 = 400
+    status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400
   ) {
     super(message);
     this.status = status;
@@ -148,3 +231,61 @@ export async function atomic<T>(
   }
   throw new CommunityError('Another action is saving. Please try again.', 409);
 }
+
+export function emptyProfile(): StoredProfile {
+  return {
+    xp: 0,
+    streak: 0,
+    bestMs: null,
+    clearedDays: 0,
+    rankTitle: 'Rookie',
+    trainingDone: false,
+    published: 0,
+    raidsCleared: 0,
+    lastClearDay: null,
+  };
+}
+
+export function parseProfile(values: Record<string, string>): StoredProfile {
+  const profile = emptyProfile();
+  const number = (key: string) => Math.max(0, Number(values[key]) || 0);
+  profile.xp = number('xp');
+  profile.streak = number('streak');
+  profile.clearedDays = number('clearedDays');
+  profile.published = number('published');
+  profile.raidsCleared = number('raidsCleared');
+  profile.trainingDone = values.trainingDone === '1';
+  profile.lastClearDay = values.lastClearDay ?? null;
+  profile.bestMs = values.bestMs ? number('bestMs') : null;
+  const rank =
+    profile.xp >= 2500
+      ? 'Phantom'
+      : profile.xp >= 1000
+        ? 'Cat Burglar'
+        : profile.xp >= 300
+          ? 'Lockpick'
+          : 'Rookie';
+  return { ...profile, rankTitle: rank };
+}
+
+export function profileToHash(profile: StoredProfile): Record<string, string> {
+  return {
+    xp: String(profile.xp),
+    streak: String(profile.streak),
+    clearedDays: String(profile.clearedDays),
+    published: String(profile.published),
+    raidsCleared: String(profile.raidsCleared),
+    trainingDone: profile.trainingDone ? '1' : '0',
+    ...(profile.lastClearDay ? { lastClearDay: profile.lastClearDay } : {}),
+    ...(profile.bestMs !== null ? { bestMs: String(profile.bestMs) } : {}),
+  };
+}
+
+export function rankTitleForXp(xp: number): ProfileView['rankTitle'] {
+  if (xp >= 2500) return 'Phantom';
+  if (xp >= 1000) return 'Cat Burglar';
+  if (xp >= 300) return 'Lockpick';
+  return 'Rookie';
+}
+
+export type { BuilderDraft, RaidTopRow };

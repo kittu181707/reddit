@@ -52,7 +52,7 @@ export function computeHazardPeriod(floor: FloorConfig): number {
   for (const l of floor.lasers) {
     period = lcm(period, Math.max(1, l.period));
   }
-  return Math.min(period, 240);
+  return period;
 }
 
 export function solveFloor(

@@ -1,0 +1,430 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { crewVault } from '../shared/crew';
+import {
+  emptyLayout,
+  isRecord,
+  PRESET_VAULT_TITLES,
+  type VaultLayout,
+} from '../shared/layout';
+import { raceRankKey, trainingVault } from '../shared/race';
+import { vaultForDay } from '../shared/schedule';
+import { storeKeys } from './communityStore';
+import { postKeys } from './core/post';
+import {
+  attemptIdOf,
+  attemptStatus,
+  caughtPrefix,
+  createHarness,
+  playRoute,
+  unlockBuilder,
+  user,
+  type Harness,
+} from './testing/raceHarness';
+
+const DAY = '2026-12-08';
+const PLAYER_LAYOUT: VaultLayout = {
+  ...emptyLayout(),
+  start: { x: 1, y: 0 },
+  loot: { x: 1, y: 2 },
+  exit: { x: 6, y: 4 },
+  walls: ['###.###.', '.#######', '.######.'].flatMap((row, index) =>
+    [...row].flatMap((tile, x) =>
+      tile === '#' ? [{ x, y: index * 2 + 1 }] : []
+    )
+  ),
+  lasers: [{ x: 4, y: 2, period: 3, onSteps: [1] }],
+};
+const PROOF = [
+  { x: 2, y: 0 },
+  { x: 3, y: 0 },
+  { x: 3, y: 1 },
+  { x: 3, y: 2 },
+  { x: 2, y: 2 },
+  { x: 1, y: 2 },
+  { x: 0, y: 2 },
+  { x: 0, y: 3 },
+  ...Array.from({ length: 7 }, (_, x) => ({ x, y: 4 })),
+];
+const PUBLISH = {
+  title: PRESET_VAULT_TITLES[0],
+  layout: PLAYER_LAYOUT,
+  solution: PROOF,
+};
+
+function record(value: unknown): Record<string, unknown> {
+  assert.ok(isRecord(value));
+  return value;
+}
+
+async function start(harness: Harness, mode = 'race', vaultId?: string) {
+  const response = await harness.call('POST', '/api/begin-attempt', {
+    mode,
+    vaultId,
+  });
+  assert.equal(response.status, 200, String(response.body.message));
+  const id = attemptIdOf(response.body);
+  assert.ok(id);
+  return id;
+}
+
+function finish(harness: Harness, id: string) {
+  return harness.call('POST', '/api/finish-attempt', { attemptId: id });
+}
+
+void test('caught attempts and hints count; the first clear uses the server’s terminal move time', async () => {
+  const harness = createHarness();
+  const daily = vaultForDay(DAY);
+  const caught = caughtPrefix(daily.layout);
+  assert.ok(caught);
+  const first = await start(harness);
+  harness.advance(5_000);
+  assert.equal(
+    attemptStatus((await playRoute(harness, first, caught)).body),
+    'caught'
+  );
+  harness.advance(33_000);
+  const failed = await finish(harness, first);
+  assert.equal(failed.body.result, 'caught');
+  assert.equal(failed.body.elapsedMs, 5_000);
+  assert.equal(record(failed.body.entry).penaltyMs, 10_000);
+
+  const second = await start(harness);
+  const hint = await harness.call('POST', '/api/hint', { attemptId: second });
+  assert.equal(hint.body.penaltyMs, 30_000);
+  harness.advance(36_000);
+  assert.equal(
+    attemptStatus(
+      (await playRoute(harness, second, daily.metrics.bestInputs)).body
+    ),
+    'cleared'
+  );
+  const clearedAt = harness.now();
+  harness.advance(15_000);
+  const [clear, retry] = await Promise.all([
+    finish(harness, second),
+    finish(harness, second),
+  ]);
+  assert.equal(clear.body.result, 'cleared');
+  assert.deepEqual(clear.body.entry, retry.body.entry);
+  const entry = record(clear.body.entry);
+  assert.equal(entry.clearedAt, clearedAt);
+  assert.equal(entry.totalMs, 41_000);
+  assert.equal(entry.attempts, 2);
+  assert.equal(entry.penaltyMs, 30_000);
+  assert.equal(await harness.memory.redis.zCard(storeKeys.dayScores(DAY)), 1);
+  const board = record(clear.body.leaderboard);
+  assert.equal(board.plays, null);
+  assert.equal(board.clears, null);
+  assert.deepEqual(board.rows, []);
+  assert.equal(record(board.you).rank, 1);
+  assert.equal(
+    (await harness.call('POST', '/api/begin-attempt', { mode: 'race' })).status,
+    409
+  );
+  assert.equal(harness.comments.length, 0);
+});
+
+void test('a lost connection resumes one Redis attempt; simultaneous starts and duplicate moves are safe', async () => {
+  const harness = createHarness();
+  const reloaded = createHarness(harness.memory);
+  const [id, duplicate] = await Promise.all([start(harness), start(reloaded)]);
+  assert.equal(id, duplicate);
+  const daily = vaultForDay(DAY);
+  const target = daily.metrics.bestInputs[0];
+  const request = { attemptId: id, target, turn: 0 };
+  const [first, again] = await Promise.all([
+    harness.call('POST', '/api/attempt-move', request),
+    reloaded.call('POST', '/api/attempt-move', request),
+  ]);
+  assert.equal(first.status, 200);
+  assert.equal(again.status, 200);
+  const init = await reloaded.call('GET', '/api/init');
+  const open = record(record(init.body.entry).openAttempt);
+  assert.equal(open.id, id);
+  assert.equal(record(open.state).turn, 1);
+  assert.equal(
+    await reloaded.memory.redis
+      .hGetAll(storeKeys.dayStats(DAY))
+      .then((stats) => stats.plays),
+    '1'
+  );
+  assert.equal(harness.memory.activeTransactions(), 0);
+});
+
+void test('idle cap and midnight close saved runs even without a finish request', async () => {
+  const harness = createHarness();
+  const id = await start(harness);
+  harness.advance(300_001);
+  const late = await harness.call('POST', '/api/attempt-move', {
+    attemptId: id,
+    turn: 0,
+    target: vaultForDay(DAY).metrics.bestInputs[0],
+  });
+  assert.equal(late.status, 409);
+  await harness.settleExpiredAttempts();
+  assert.equal((await finish(harness, id)).body.elapsedMs, 300_000);
+
+  harness.setNow(Date.parse(`${DAY}T23:59:59.500Z`));
+  const midnight = await start(harness);
+  harness.advance(1_000);
+  await harness.settleExpiredAttempts();
+  const closed = await finish(harness, midnight);
+  assert.equal(closed.body.result, 'abandoned');
+  assert.equal(closed.body.elapsedMs, 500);
+  assert.equal(record(closed.body.entry).attempts, 2);
+  assert.notEqual(await start(harness), midnight);
+});
+
+void test('malformed, future, impossible and cross-account requests cannot forge a clear', async () => {
+  const harness = createHarness();
+  assert.equal(
+    (await harness.call('GET', '/api/leaderboard?day=2099-01-01')).status,
+    400
+  );
+  assert.equal(
+    (
+      await harness.call('POST', '/api/begin-attempt', {
+        mode: 'race',
+        dayKey: '2099-01-01',
+      })
+    ).status,
+    400
+  );
+  const id = await start(harness);
+  const daily = vaultForDay(DAY);
+  for (const target of ['x', daily.layout.exit, { x: 0.5, y: 0 }]) {
+    const response = await harness.call('POST', '/api/attempt-move', {
+      attemptId: id,
+      turn: 0,
+      target,
+    });
+    assert.equal(response.status, 400);
+  }
+  harness.as(user(2));
+  assert.equal((await finish(harness, id)).status, 403);
+  harness.as(user(1));
+  const forged = await harness.call('POST', '/api/finish-attempt', {
+    attemptId: id,
+    cleared: true,
+    totalMs: 0,
+    route: daily.metrics.bestInputs,
+  });
+  assert.equal(forged.body.result, 'abandoned');
+  assert.equal(record(forged.body.entry).clearedAt, null);
+  assert.equal(
+    (await harness.call('POST', '/api/maintenance', {})).status,
+    403
+  );
+});
+
+void test('three hints per day cost twenty seconds each and retries preserve the cap', async () => {
+  const harness = createHarness();
+  const first = await start(harness);
+  for (let i = 1; i <= 3; i++) {
+    const reply = await harness.call('POST', '/api/hint', { attemptId: first });
+    assert.equal(reply.body.hintsUsed, i);
+    assert.equal(reply.body.penaltyMs, i * 20_000);
+  }
+  await finish(harness, first);
+  const next = await start(harness);
+  const extra = await harness.call('POST', '/api/hint', { attemptId: next });
+  assert.deepEqual(extra.body, { hint: null, hintsUsed: 3, penaltyMs: 60_000 });
+});
+
+void test('training forces the marked first move, is untimed and unlocks building once', async () => {
+  const harness = createHarness();
+  const id = await start(harness, 'training');
+  const lesson = trainingVault();
+  const wrong = await harness.call('POST', '/api/attempt-move', {
+    attemptId: id,
+    turn: 0,
+    target: lesson.training.layout.start,
+  });
+  assert.equal(wrong.status, 400);
+  harness.advance(600_000);
+  assert.equal(
+    attemptStatus(
+      (await playRoute(harness, id, lesson.race.metrics.bestInputs)).body
+    ),
+    'cleared'
+  );
+  const result = await finish(harness, id);
+  assert.equal(result.body.elapsedMs, 0);
+  assert.equal(result.body.rank, null);
+  assert.equal(
+    (await harness.call('POST', '/api/begin-attempt', { mode: 'training' }))
+      .status,
+    409
+  );
+  const init = await harness.call('GET', '/api/init');
+  assert.equal(record(init.body.builder).canPublishToday, true);
+});
+
+void test('publication requires unlock, a preset title, a replay and solver bounds; duplicates are rejected', async () => {
+  const harness = createHarness();
+  const publish = (payload: unknown) =>
+    harness.call('POST', '/api/vaults', payload);
+  assert.equal((await publish(PUBLISH)).status, 403);
+  await unlockBuilder(harness.memory.redis, user(1));
+  assert.equal((await publish({ ...PUBLISH, title: 'free text' })).status, 400);
+  assert.equal(
+    (await publish({ ...PUBLISH, solution: PROOF.slice(1) })).status,
+    400
+  );
+  const easy = {
+    ...emptyLayout(),
+    start: { x: 0, y: 0 },
+    loot: { x: 1, y: 0 },
+    exit: { x: 2, y: 0 },
+  };
+  const rejected = await publish({
+    ...PUBLISH,
+    layout: easy,
+    solution: [easy.loot, easy.exit],
+  });
+  assert.equal(rejected.status, 400);
+  assert.match(String(rejected.body.message), /too short/i);
+  assert.equal((await publish(PUBLISH)).status, 201);
+  assert.equal((await publish(PUBLISH)).status, 409);
+  harness.as(user(2));
+  await unlockBuilder(harness.memory.redis, user(2));
+  assert.equal((await publish(PUBLISH)).status, 409);
+});
+
+void test('Crew raids start with no stats, record a real clear and can be reported once per raider', async () => {
+  const harness = createHarness();
+  const queue = (await harness.call('GET', '/api/raids')).body.vaults;
+  assert.ok(Array.isArray(queue));
+  assert.equal(queue.length, 3);
+  const first = record(queue[0]);
+  assert.equal(first.isCrew, true);
+  assert.equal(first.plays, 0);
+  const crew = typeof first.id === 'string' ? crewVault(first.id) : null;
+  assert.ok(crew);
+  const id = await start(harness, 'raid', crew.id);
+  harness.advance(9_000);
+  assert.equal(
+    attemptStatus((await playRoute(harness, id, crew.solution)).body),
+    'cleared'
+  );
+  assert.equal((await finish(harness, id)).body.elapsedMs, 9_000);
+  const raid = await harness.call('POST', '/api/begin-attempt', {
+    mode: 'raid',
+    vaultId: crew.id,
+  });
+  assert.equal(record(raid.body.vault).clears, 1);
+  assert.deepEqual(record(raid.body.vault).top3, [
+    { rank: 1, username: 'alpha', timeMs: 9_000 },
+  ]);
+
+  const report = () =>
+    harness.call('POST', `/api/raids/${crew.id}/report`, { reason: 'broken' });
+  assert.equal((await report()).body.hidden, false);
+  assert.equal((await report()).status, 409);
+  harness.as(user(2));
+  assert.equal((await report()).status, 403);
+  await start(harness, 'raid', crew.id);
+  assert.equal((await report()).body.hidden, false);
+  harness.as(user(3));
+  await start(harness, 'raid', crew.id);
+  assert.equal((await report()).body.hidden, true);
+  assert.equal(
+    (
+      await harness.call('POST', '/api/begin-attempt', {
+        mode: 'raid',
+        vaultId: crew.id,
+      })
+    ).status,
+    410
+  );
+  assert.equal(await harness.memory.redis.zCard(storeKeys.modlog), 3);
+});
+
+void test('concurrent finishers open standings at five plays and receive a true rank outside the top ten', async () => {
+  const harness = createHarness();
+  const route = vaultForDay(DAY).metrics.bestInputs;
+  const racers = Array.from({ length: 11 }, (_, index) => {
+    const racer = createHarness(harness.memory);
+    racer.as(user(index + 1));
+    return racer;
+  });
+  async function race(racer: Harness, index: number) {
+    const id = await start(racer);
+    racer.advance(1_000 * (index + 1));
+    await playRoute(racer, id, route);
+    assert.equal((await finish(racer, id)).body.result, 'cleared');
+  }
+  await Promise.all(racers.slice(0, 4).map(race));
+  const before = record(
+    (await racers[0]!.call('GET', '/api/leaderboard')).body.leaderboard
+  );
+  assert.equal(before.plays, null);
+  assert.deepEqual(before.rows, []);
+  await Promise.all(
+    racers.slice(4).map((racer, index) => race(racer, index + 4))
+  );
+  const board = record(
+    (await racers[10]!.call('GET', '/api/leaderboard')).body.leaderboard
+  );
+  assert.equal(board.plays, 11);
+  assert.equal(board.clears, 11);
+  assert.ok(Array.isArray(board.rows));
+  assert.equal(board.rows.length, 10);
+  assert.equal(record(board.you).rank, 11);
+});
+
+void test('Redis ties preserve attempt and move precedence and exact milliseconds', () => {
+  const base = {
+    userId: 'u1',
+    totalMs: 10_000,
+    penaltyMs: 0,
+    attempts: 1,
+    moves: 18,
+    clearedAt: Date.parse(`${DAY}T12:00:00Z`),
+  };
+  const first = raceRankKey(base);
+  assert.ok(first.score < raceRankKey({ ...base, totalMs: 10_001 }).score);
+  assert.ok(first.score < raceRankKey({ ...base, penaltyMs: 10_000 }).score);
+  assert.ok(
+    first.member <
+      raceRankKey({
+        ...base,
+        attempts: 2,
+        moves: 1,
+        clearedAt: base.clearedAt - 2000,
+      }).member
+  );
+  assert.ok(
+    first.member <
+      raceRankKey({ ...base, moves: 19, clearedAt: base.clearedAt - 2000 })
+        .member
+  );
+  assert.ok(
+    first.member <
+      raceRankKey({ ...base, clearedAt: base.clearedAt + 1 }).member
+  );
+});
+
+void test('only an explicit verified result action comments, on the right post and as the player', async () => {
+  const harness = createHarness();
+  await harness.memory.redis.set(postKeys.daily(DAY), 't3_race');
+  await harness.memory.redis.set(postKeys.dayOf('t3_race'), DAY);
+  const id = await start(harness);
+  const comment = () =>
+    harness.call('POST', '/api/comment-result', {
+      attemptId: id,
+      text: 'forged',
+      postId: 't3_wrong',
+    });
+  assert.equal((await comment()).status, 409);
+  harness.advance(41_000);
+  await playRoute(harness, id, vaultForDay(DAY).metrics.bestInputs);
+  await finish(harness, id);
+  assert.deepEqual(harness.comments, []);
+  assert.equal((await comment()).status, 200);
+  assert.equal((await comment()).status, 200);
+  assert.deepEqual(harness.comments, [
+    { id: 't3_race', text: 'Cracked in 41s, 1 try', runAs: 'USER' },
+  ]);
+});

@@ -1,372 +1,167 @@
+import type { PlayState } from '../shared/engine';
+import { createInitialPlayState, stepFloor } from '../shared/engine';
 import {
-  ATTEMPT_DURATION_MS,
-  VAULT_LIMITS,
   allowedTitle,
   asFloor,
-  competitionAt,
-  emptyProfile,
-  gridPoint,
-  isRecord,
   parseLayout,
-  validDay,
   validateSolution,
-  vaultStats,
-  type ChallengeAttempt,
-  type CommunityLeaders,
-  type CommunityProfile,
-  type CommunityUser,
-  type PublicVault,
-  type VaultDraft,
   type VaultLayout,
-} from '../shared/community';
+} from '../shared/layout';
 import {
-  createInitialPlayState,
-  stepFloor,
-  type PlayState,
-} from '../shared/engine';
+  RACE_RULES,
+  attemptDeadline,
+  formatRaceTime,
+  generateDailyVault,
+  trainingVault,
+  validateVaultForPublish,
+  type RaceVault,
+} from '../shared/race';
+import type {
+  AttemptView,
+  BeginAttemptResponse,
+  BuilderView,
+  DailyVaultView,
+  FinishAttemptResponse,
+  InitResponse,
+  LeaderboardView,
+  MoveAttemptResponse,
+  ProfileView,
+  PublishVaultResponse,
+  RaidCard,
+  RaidVaultView,
+  ReportVaultResponse,
+} from '../shared/raceApi';
 import type { Point } from '../shared/types';
 
-const STORAGE_KEY = 'vaultline-static-demo-v1';
-const DEMO_USER: CommunityUser = {
-  id: 'demo_player',
-  username: 'demo_player',
-  avatarUrl: null,
+const STORAGE_KEY = 'vaultline-static-demo-v2';
+const DEMO_USER = { id: 'demo_player', username: 'demo_player' };
+const CREW_AUTHOR = { id: 'crew_vaultline', username: 'VaultlineCrew' };
+
+type DemoEntry = {
+  dayKey: string;
+  totalMs: number;
+  penaltyMs: number;
+  attempts: number;
+  caught: number;
+  hints: number;
+  clearedAt: number | null;
+  clearMoves: number | null;
+  openAttemptId: string | null;
 };
 
-type DemoCounts = {
-  challengers: number;
-  escaped: number;
-  caught: number;
-  abandoned: number;
+type DemoAttempt = {
+  id: string;
+  mode: 'race' | 'training' | 'raid';
+  vaultId: string;
+  dayKey: string;
+  startedAt: number;
+  status: 'active' | 'cleared' | 'caught' | 'abandoned';
+  state: PlayState;
+  actions: Point[];
+  vaultLayout: VaultLayout;
+  layoutTitle: string;
+  firstStep: Point | null;
+  settled: boolean;
 };
+
 type DemoVault = {
   id: string;
   title: string;
   layout: VaultLayout;
-  creator: CommunityUser;
-  competitionId: string;
+  author: { id: string; username: string };
   publishedAt: number;
+  dayKey: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Brutal';
+  par: number;
   solution: Point[];
-  solutionRoute: Point[];
-  counts: DemoCounts;
+  isCrew: boolean;
+  hidden: boolean;
+  plays: number;
+  clears: number;
+  times: Record<string, number>;
 };
-type DemoCommand = {
-  id: string;
-  revision: number;
-  target: Point | 'abandon';
-};
-type DemoAttempt = {
-  id: string;
-  vaultId: string;
-  userId: string;
-  competitionId: string;
-  startedAt: number;
-  completedAt: number | null;
-  deadline: number;
-  status: ChallengeAttempt['status'];
-  revision: number;
-  state: PlayState;
-  lastCommand: DemoCommand | null;
-};
+
 type DemoStore = {
-  version: 1;
-  drafts: Record<string, VaultDraft>;
+  version: 2;
+  entries: Record<string, DemoEntry>;
+  attempts: Record<string, DemoAttempt>;
+  profile: {
+    xp: number;
+    streak: number;
+    clearedDays: number;
+    trainingDone: boolean;
+    published: number;
+    raidsCleared: number;
+    lastClearDay: string | null;
+    bestMs: number | null;
+  };
+  drafts: Record<
+    string,
+    { title: string; layout: VaultLayout; updatedAt: number }
+  >;
   published: Record<string, string>;
   vaults: Record<string, DemoVault>;
-  attempts: Record<string, DemoAttempt>;
-  profile: CommunityProfile;
-};
-type ApiResult = { status: number; body: unknown };
-type SeedBlueprint = {
-  slug: string;
-  title: string;
-  creatorId: string;
-  username: string;
-  kind: 'open' | 'laser' | 'patrol';
-  counts: DemoCounts;
+  played: Record<string, number>;
+  reports: Record<string, string[]>;
 };
 
-const seedBlueprints: SeedBlueprint[] = [
-  {
-    slug: 'safehouse',
-    title: 'Midnight Safehouse',
-    creatorId: 'seed_nightowl',
-    username: 'nightowl',
-    kind: 'open',
-    counts: { challengers: 4, escaped: 0, caught: 4, abandoned: 0 },
-  },
-  {
-    slug: 'brass',
-    title: 'The Brass Annex',
-    creatorId: 'seed_brassfox',
-    username: 'brassfox',
-    kind: 'patrol',
-    counts: { challengers: 8, escaped: 3, caught: 4, abandoned: 1 },
-  },
-  {
-    slug: 'corridor',
-    title: 'Silent Corridor',
-    creatorId: 'seed_mirage',
-    username: 'mirage',
-    kind: 'laser',
-    counts: { challengers: 6, escaped: 2, caught: 3, abandoned: 1 },
-  },
-];
-const demoLeaders = [
-  { username: 'nightowl', successfulHeists: 14, published: 5 },
-  { username: 'brassfox', successfulHeists: 9, published: 8 },
-  { username: 'mirage', successfulHeists: 7, published: 4 },
-  { username: 'velvet', successfulHeists: 5, published: 3 },
-  { username: 'copper', successfulHeists: 3, published: 2 },
-];
+type ApiResult = { status: number; body: unknown };
 
 class DemoError extends Error {
-  status: number;
+  public status: number;
   constructor(message: string, status = 400) {
     super(message);
-    this.name = 'DemoError';
     this.status = status;
   }
 }
 
-const isString = (value: unknown): value is string => typeof value === 'string';
-const isNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
-const isInteger = (value: unknown): value is number =>
-  isNumber(value) && Number.isInteger(value);
-const isUser = (value: unknown): value is CommunityUser =>
-  isRecord(value) &&
-  isString(value.id) &&
-  isString(value.username) &&
-  (value.avatarUrl === null || isString(value.avatarUrl));
+let installed = false;
+let demoStore: DemoStore | null = null;
+const dailyCache = new Map<string, RaceVault>();
 
-function blankStore(): DemoStore {
+function utcDay(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function freshStore(): DemoStore {
   return {
-    version: 1,
+    version: 2,
+    entries: {},
+    attempts: {},
+    profile: {
+      xp: 0,
+      streak: 0,
+      clearedDays: 0,
+      trainingDone: false,
+      published: 0,
+      raidsCleared: 0,
+      lastClearDay: null,
+      bestMs: null,
+    },
     drafts: {},
     published: {},
     vaults: {},
-    attempts: {},
-    profile: emptyProfile(),
+    played: {},
+    reports: {},
   };
 }
 
-function readPoints(value: unknown): Point[] | null {
-  if (!Array.isArray(value)) return null;
-  const points: Point[] = [];
-  for (const item of value) {
-    if (!gridPoint(item)) return null;
-    points.push({ x: item.x, y: item.y });
-  }
-  return points;
+function isDemoStore(value: unknown): value is DemoStore {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'version' in value &&
+    value.version === 2 &&
+    'entries' in value &&
+    'attempts' in value &&
+    'profile' in value &&
+    'drafts' in value &&
+    'published' in value &&
+    'vaults' in value &&
+    'played' in value &&
+    'reports' in value
+  );
 }
-
-function readCounts(value: unknown): DemoCounts | null {
-  if (!isRecord(value)) return null;
-  const counts: DemoCounts = {
-    challengers: 0,
-    escaped: 0,
-    caught: 0,
-    abandoned: 0,
-  };
-  for (const key of [
-    'challengers',
-    'escaped',
-    'caught',
-    'abandoned',
-  ] as const) {
-    const count = value[key];
-    if (!isNumber(count) || count < 0) return null;
-    counts[key] = Math.floor(count);
-  }
-  return counts;
-}
-
-function readProfile(value: unknown): CommunityProfile {
-  const profile = emptyProfile();
-  if (!isRecord(value)) return profile;
-  for (const key of [
-    'vaultsCreated',
-    'published',
-    'successfulHeists',
-    'failedChallenges',
-    'uniqueVaultsChallenged',
-  ] as const) {
-    const count = value[key];
-    profile[key] = isNumber(count) && count >= 0 ? Math.floor(count) : 0;
-  }
-  return profile;
-}
-
-function readPlayState(value: unknown): PlayState | null {
-  if (
-    !isRecord(value) ||
-    !gridPoint(value.pos) ||
-    !isInteger(value.turn) ||
-    typeof value.hasLoot !== 'boolean' ||
-    typeof value.hasBonus !== 'boolean' ||
-    !isNumber(value.heat) ||
-    typeof value.usedVent !== 'boolean' ||
-    !isInteger(value.waitedTurns)
-  )
-    return null;
-  const route = readPoints(value.route);
-  const inputs = readPoints(value.inputs);
-  if (
-    !route ||
-    !inputs ||
-    (value.status !== 'playing' &&
-      value.status !== 'caught' &&
-      value.status !== 'cleared') ||
-    (value.caughtBy !== null &&
-      value.caughtBy !== 'guard' &&
-      value.caughtBy !== 'laser')
-  )
-    return null;
-  return {
-    pos: { x: value.pos.x, y: value.pos.y },
-    turn: value.turn,
-    hasLoot: value.hasLoot,
-    hasBonus: value.hasBonus,
-    heat: value.heat,
-    usedVent: value.usedVent,
-    waitedTurns: value.waitedTurns,
-    route,
-    inputs,
-    status: value.status,
-    caughtBy: value.caughtBy,
-  };
-}
-
-function readDraft(value: unknown): VaultDraft | null {
-  if (
-    !isRecord(value) ||
-    !isString(value.competitionId) ||
-    !isNumber(value.updatedAt)
-  )
-    return null;
-  const title = allowedTitle(value.title);
-  const parsed = parseLayout(value.layout);
-  if (!title || !parsed.ok) return null;
-  return {
-    title,
-    layout: parsed.layout,
-    competitionId: value.competitionId,
-    updatedAt: value.updatedAt,
-  };
-}
-
-function readVault(value: unknown): DemoVault | null {
-  if (
-    !isRecord(value) ||
-    !isString(value.id) ||
-    !isString(value.competitionId) ||
-    !isNumber(value.publishedAt) ||
-    !isUser(value.creator)
-  )
-    return null;
-  const title = allowedTitle(value.title);
-  const parsed = parseLayout(value.layout);
-  const solution = readPoints(value.solution);
-  const solutionRoute = readPoints(value.solutionRoute);
-  const counts = readCounts(value.counts);
-  if (!title || !parsed.ok || !solution || !solutionRoute || !counts)
-    return null;
-  return {
-    id: value.id,
-    title,
-    layout: parsed.layout,
-    creator: value.creator,
-    competitionId: value.competitionId,
-    publishedAt: value.publishedAt,
-    solution,
-    solutionRoute,
-    counts,
-  };
-}
-
-function readAttempt(value: unknown): DemoAttempt | null {
-  if (
-    !isRecord(value) ||
-    !isString(value.id) ||
-    !isString(value.vaultId) ||
-    !isString(value.userId) ||
-    !isString(value.competitionId) ||
-    !isNumber(value.startedAt) ||
-    !isNumber(value.deadline) ||
-    !isInteger(value.revision) ||
-    (value.completedAt !== null && !isNumber(value.completedAt)) ||
-    (value.status !== 'in_progress' &&
-      value.status !== 'escaped' &&
-      value.status !== 'caught' &&
-      value.status !== 'abandoned')
-  )
-    return null;
-  const state = readPlayState(value.state);
-  if (!state) return null;
-  let lastCommand: DemoCommand | null = null;
-  const rawCommand = value.lastCommand;
-  if (
-    isRecord(rawCommand) &&
-    isString(rawCommand.id) &&
-    isInteger(rawCommand.revision)
-  ) {
-    if (rawCommand.target === 'abandon')
-      lastCommand = {
-        id: rawCommand.id,
-        revision: rawCommand.revision,
-        target: 'abandon',
-      };
-    else if (gridPoint(rawCommand.target))
-      lastCommand = {
-        id: rawCommand.id,
-        revision: rawCommand.revision,
-        target: { x: rawCommand.target.x, y: rawCommand.target.y },
-      };
-  }
-  return {
-    id: value.id,
-    vaultId: value.vaultId,
-    userId: value.userId,
-    competitionId: value.competitionId,
-    startedAt: value.startedAt,
-    completedAt: value.completedAt,
-    deadline: value.deadline,
-    status: value.status,
-    revision: value.revision,
-    state,
-    lastCommand,
-  };
-}
-
-function readStore(value: unknown): DemoStore | null {
-  if (!isRecord(value) || value.version !== 1) return null;
-  const store = blankStore();
-  store.profile = readProfile(value.profile);
-  if (isRecord(value.published))
-    for (const [day, id] of Object.entries(value.published))
-      if (validDay(day) && isString(id)) store.published[day] = id;
-  if (isRecord(value.drafts))
-    for (const [day, draft] of Object.entries(value.drafts)) {
-      if (!validDay(day)) continue;
-      const parsed = readDraft(draft);
-      if (parsed) store.drafts[day] = parsed;
-    }
-  if (isRecord(value.vaults))
-    for (const [id, vault] of Object.entries(value.vaults)) {
-      const parsed = readVault(vault);
-      if (parsed && parsed.id === id) store.vaults[id] = parsed;
-    }
-  if (isRecord(value.attempts))
-    for (const [key, attempt] of Object.entries(value.attempts)) {
-      const parsed = readAttempt(attempt);
-      if (parsed) store.attempts[key] = parsed;
-    }
-  return store;
-}
-
-let demoStore: DemoStore | null = null;
-let installed = false;
 
 function loadStore(): DemoStore {
   if (demoStore) return demoStore;
@@ -374,653 +169,783 @@ function loadStore(): DemoStore {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      demoStore = readStore(parsed);
+      if (isDemoStore(parsed)) {
+        demoStore = parsed;
+        return demoStore;
+      }
     }
   } catch {
-    demoStore = null;
+    // Corrupt or blocked storage starts a clean local session.
   }
-  demoStore ??= blankStore();
+  demoStore = freshStore();
   return demoStore;
 }
 
-function saveStore(next: DemoStore) {
-  demoStore = next;
+function save(store: DemoStore) {
+  demoStore = store;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
-    // The demo still works for this tab when storage is unavailable.
+    // The demo still works for this page load without storage.
   }
 }
 
-function layoutFor(kind: SeedBlueprint['kind']): VaultLayout {
-  const base: VaultLayout = {
-    size: 8,
-    start: { x: 0, y: 7 },
-    loot: { x: 4, y: 3 },
-    exit: { x: 7, y: 0 },
-    bonus: null,
-    walls: [],
-    vents: [],
-    lasers: [],
-    guards: [],
-  };
-  if (kind === 'open') return { ...base, walls: [{ x: 2, y: 5 }] };
-  if (kind === 'laser')
-    return {
-      ...base,
-      walls: [
-        { x: 2, y: 5 },
-        { x: 5, y: 2 },
-      ],
-      vents: [{ a: { x: 1, y: 5 }, b: { x: 6, y: 1 } }],
-      lasers: [{ x: 3, y: 4, period: 3, onSteps: [0, 1] }],
-    };
+function dailyVault(dayKey: string): RaceVault {
+  const cached = dailyCache.get(dayKey);
+  if (cached) return cached;
+  const generated =
+    generateDailyVault(dayKey) ??
+    generateDailyVault(dayKey, 1) ??
+    trainingVault().race;
+  dailyCache.set(dayKey, generated);
+  return generated;
+}
+
+function crewVault(): DemoVault | null {
+  const generated = generateDailyVault('2026-11-11', 3);
+  if (!generated || !generated.metrics.difficulty) return null;
   return {
-    ...base,
-    walls: [{ x: 2, y: 5 }],
-    guards: [
-      {
-        id: 'guard_1',
-        range: 2,
-        frames: [
-          { x: 5, y: 5, dir: 'N' },
-          { x: 5, y: 5, dir: 'E' },
-          { x: 5, y: 5, dir: 'S' },
-          { x: 5, y: 5, dir: 'W' },
-        ],
-      },
-    ],
+    id: 'crew_01',
+    title: generated.title,
+    layout: generated.layout,
+    author: CREW_AUTHOR,
+    publishedAt: Date.parse('2026-12-08T00:00:00Z'),
+    dayKey: 'crew',
+    difficulty: generated.metrics.difficulty,
+    par: generated.metrics.par ?? 0,
+    solution: generated.metrics.bestInputs,
+    isCrew: true,
+    hidden: false,
+    plays: 0,
+    clears: 0,
+    times: {},
   };
 }
 
-function stateKey(state: PlayState) {
-  return `${state.turn}:${state.pos.x}:${state.pos.y}:${state.hasLoot ? 1 : 0}`;
-}
-
-type SearchNode = {
-  key: string;
-  state: PlayState;
-  prev: string | null;
-  action: Point | null;
-};
-
-function findSolution(
-  layout: VaultLayout
-): { actions: Point[]; route: Point[] } | null {
-  const floor = asFloor(layout);
-  const initial = createInitialPlayState(floor);
-  const start: SearchNode = {
-    key: stateKey(initial),
-    state: initial,
-    prev: null,
-    action: null,
+function emptyEntry(dayKey: string): DemoEntry {
+  return {
+    dayKey,
+    totalMs: 0,
+    penaltyMs: 0,
+    attempts: 0,
+    caught: 0,
+    hints: 0,
+    clearedAt: null,
+    clearMoves: null,
+    openAttemptId: null,
   };
-  const nodes = new Map<string, SearchNode>([[start.key, start]]);
-  const queue: SearchNode[] = [start];
-  while (queue.length) {
-    const node = queue.shift();
-    if (!node) break;
-    if (node.state.turn >= VAULT_LIMITS.actions) continue;
-    const targets: Point[] = [
-      { ...node.state.pos },
-      { x: node.state.pos.x + 1, y: node.state.pos.y },
-      { x: node.state.pos.x - 1, y: node.state.pos.y },
-      { x: node.state.pos.x, y: node.state.pos.y + 1 },
-      { x: node.state.pos.x, y: node.state.pos.y - 1 },
-    ];
-    for (const target of targets) {
-      const result = stepFloor(floor, node.state, target);
-      if (result.nextState.turn !== node.state.turn + 1) continue;
-      if (result.nextState.status === 'caught') continue;
-      const key = stateKey(result.nextState);
-      if (nodes.has(key)) continue;
-      const next: SearchNode = {
-        key,
-        state: result.nextState,
-        prev: node.key,
-        action: { ...target },
-      };
-      nodes.set(key, next);
-      queue.push(next);
-      if (result.nextState.status === 'cleared') {
-        const actions: Point[] = [];
-        let cursor: SearchNode | undefined = next;
-        while (cursor && cursor.prev) {
-          if (cursor.action) actions.push(cursor.action);
-          cursor = nodes.get(cursor.prev);
-        }
-        actions.reverse();
-        const proof = validateSolution(layout, actions);
-        return proof.ok
-          ? { actions: proof.actions, route: proof.state.route }
-          : null;
-      }
-    }
-  }
-  return null;
 }
 
-function blueprintsFor(offset: number): SeedBlueprint[] {
-  if (offset === 0) return seedBlueprints;
-  if (offset === 1)
-    return seedBlueprints.filter((blueprint) => blueprint.slug !== 'safehouse');
-  return seedBlueprints.filter((blueprint) => blueprint.slug !== 'corridor');
+function entryFor(store: DemoStore, dayKey: string): DemoEntry {
+  const existing = store.entries[dayKey];
+  if (existing) return existing;
+  const created = emptyEntry(dayKey);
+  store.entries[dayKey] = created;
+  return created;
 }
 
-function ensureSeeds(now: number, store: DemoStore) {
-  let changed = false;
-  for (let offset = 0; offset <= 2; offset++) {
-    const day = new Date(now - offset * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    const cycle = competitionAt(now, day);
-    for (const blueprint of blueprintsFor(offset)) {
-      const id = `v_${day}_seed_${blueprint.slug}`;
-      if (store.vaults[id]) continue;
-      const parsed = parseLayout(layoutFor(blueprint.kind));
-      if (!parsed.ok) continue;
-      const proof = findSolution(parsed.layout);
-      if (!proof) continue;
-      store.vaults[id] = {
-        id,
-        title: blueprint.title,
-        layout: parsed.layout,
-        creator: {
-          id: blueprint.creatorId,
-          username: blueprint.username,
-          avatarUrl: null,
-        },
-        competitionId: day,
-        publishedAt: Math.min(
-          now - 60000,
-          cycle.startsAt + (8 + offset) * 3600000
-        ),
-        solution: proof.actions,
-        solutionRoute: proof.route,
-        counts: { ...blueprint.counts },
-      };
-      changed = true;
-    }
-  }
-  if (changed) saveStore(store);
+function profileView(store: DemoStore): ProfileView {
+  const xp = store.profile.xp;
+  return {
+    xp,
+    streak: store.profile.streak,
+    bestMs: store.profile.bestMs,
+    clearedDays: store.profile.clearedDays,
+    rankTitle:
+      xp >= 2500
+        ? 'Phantom'
+        : xp >= 1000
+          ? 'Cat Burglar'
+          : xp >= 300
+            ? 'Lockpick'
+            : 'Rookie',
+    trainingDone: store.profile.trainingDone,
+    published: store.profile.published,
+    raidsCleared: store.profile.raidsCleared,
+  };
 }
 
-function settleAttempts(store: DemoStore, now: number) {
-  let changed = false;
-  for (const attempt of Object.values(store.attempts)) {
-    if (attempt.status !== 'in_progress' || now < attempt.deadline) continue;
-    attempt.status = 'abandoned';
-    attempt.completedAt = attempt.deadline;
-    attempt.revision += 1;
-    const vault = store.vaults[attempt.vaultId];
-    if (vault) vault.counts.abandoned += 1;
-    store.profile.failedChallenges += 1;
-    changed = true;
-  }
-  if (changed) saveStore(store);
-}
-
-function publicAttempt(attempt: DemoAttempt): ChallengeAttempt {
+function attemptView(attempt: DemoAttempt): AttemptView {
   return {
     id: attempt.id,
+    mode: attempt.mode,
     vaultId: attempt.vaultId,
-    competitionId: attempt.competitionId,
     startedAt: attempt.startedAt,
-    completedAt: attempt.completedAt,
-    deadline: attempt.deadline,
+    expiresAt: attemptDeadline(attempt.mode, attempt.startedAt),
+    firstStep: attempt.firstStep,
     status: attempt.status,
-    revision: attempt.revision,
     state: attempt.state,
+    actions: attempt.actions,
   };
 }
 
-function statsFor(vault: DemoVault) {
-  return vaultStats({
-    challengers: String(vault.counts.challengers),
-    escaped: String(vault.counts.escaped),
-    caught: String(vault.counts.caught),
-    abandoned: String(vault.counts.abandoned),
-  });
+function dailyView(dayKey: string): DailyVaultView {
+  const vault = dailyVault(dayKey);
+  return {
+    dayKey,
+    caseNumber: vault.caseNumber,
+    title: vault.title,
+    difficulty: vault.metrics.difficulty ?? 'Hard',
+    par: vault.metrics.par ?? 0,
+    layout: vault.layout,
+  };
 }
 
-function toPublic(
-  store: DemoStore,
-  vault: DemoVault,
-  now: number
-): PublicVault {
-  const cycle = competitionAt(now, vault.competitionId);
-  const attempt =
-    store.attempts[`${vault.id}:${DEMO_USER.id}`] ?? null;
+function trainingView(): DailyVaultView {
+  const training = trainingVault();
+  return {
+    dayKey: 'training',
+    caseNumber: 0,
+    title: 'Practice Vault',
+    difficulty: training.race.metrics.difficulty ?? 'Easy',
+    par: training.race.metrics.par ?? 0,
+    layout: training.race.layout,
+  };
+}
+
+function leaderboard(store: DemoStore, dayKey: string): LeaderboardView {
+  const entry = entryFor(store, dayKey);
+  const cleared = entry.clearedAt !== null;
+  const row =
+    cleared && entry.clearedAt !== null
+      ? {
+          rank: 1,
+          userId: DEMO_USER.id,
+          username: DEMO_USER.username,
+          totalMs: entry.totalMs,
+          penaltyMs: entry.penaltyMs,
+          attempts: entry.attempts,
+          moves: entry.clearMoves ?? 0,
+          clearedAt: entry.clearedAt,
+          isYou: true,
+        }
+      : null;
+  return {
+    dayKey,
+    rows: [],
+    you: row,
+    plays: null,
+    clears: null,
+    crowdVisible: false,
+  };
+}
+
+function raidCard(vault: DemoVault, played: boolean): RaidCard {
+  const times = Object.entries(vault.times).sort((a, b) => a[1] - b[1]);
   return {
     id: vault.id,
     title: vault.title,
-    creator: vault.creator,
-    competitionId: vault.competitionId,
+    author: vault.author,
+    isCrew: vault.isCrew,
+    difficulty: vault.difficulty,
+    par: vault.par,
     publishedAt: vault.publishedAt,
-    status: cycle.status === 'open' ? 'published' : cycle.status,
-    layout: vault.layout,
-    stats: statsFor(vault),
-    isOwn: vault.creator.id === DEMO_USER.id,
-    attempt: attempt ? publicAttempt(attempt) : null,
-    reveal:
-      cycle.status === 'open'
-        ? null
-        : { actions: vault.solution, route: vault.solutionRoute },
+    expiresAt: vault.isCrew
+      ? 0
+      : vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS,
+    plays: vault.plays,
+    clears: vault.clears,
+    top3: times.slice(0, 3).map(([username, timeMs], index) => ({
+      rank: index + 1,
+      username,
+      timeMs,
+    })),
+    isOwn: vault.author.id === DEMO_USER.id,
+    played,
   };
 }
 
-function requestBody(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) throw new DemoError('Invalid vault request.');
-  return value;
+function builderView(store: DemoStore, dayKey: string): BuilderView {
+  const publishedId = store.published[dayKey];
+  const published = publishedId ? store.vaults[publishedId] : null;
+  return {
+    unlocked: store.profile.trainingDone || store.profile.clearedDays > 0,
+    canPublishToday:
+      (store.profile.trainingDone || store.profile.clearedDays > 0) &&
+      !published,
+    draft: store.drafts[dayKey] ?? null,
+    published: published
+      ? {
+          id: published.id,
+          title: published.title,
+          author: published.author,
+          publishedAt: published.publishedAt,
+          difficulty: published.difficulty,
+          par: published.par,
+          expiresAt: published.isCrew
+            ? 0
+            : published.publishedAt + RACE_RULES.VAULT_LIFETIME_MS,
+          plays: published.plays,
+          clears: published.clears,
+          isCrew: published.isCrew,
+        }
+      : null,
+  };
 }
 
-function requireVault(store: DemoStore, id: string): DemoVault {
-  const vault = store.vaults[id];
-  if (!vault) throw new DemoError('This vault was not found.', 404);
-  return vault;
+function initResponse(store: DemoStore): InitResponse {
+  const dayKey = utcDay();
+  const entry = entryFor(store, dayKey);
+  const open = entry.openAttemptId ? store.attempts[entry.openAttemptId] : null;
+  const crew = crewVault();
+  return {
+    type: 'vaultline-init',
+    serverNow: Date.now(),
+    dayKey,
+    vault: dailyView(dayKey),
+    user: DEMO_USER,
+    entry: {
+      totalMs: entry.totalMs,
+      penaltyMs: entry.penaltyMs,
+      attempts: entry.attempts,
+      caught: entry.caught,
+      hints: entry.hints,
+      clearedAt: entry.clearedAt,
+      clearMoves: entry.clearMoves,
+      openAttempt: open && !open.settled ? attemptView(open) : null,
+    },
+    leaderboard: leaderboard(store, dayKey),
+    builder: builderView(store, dayKey),
+    trainingDone: store.profile.trainingDone,
+    profile: profileView(store),
+    raids: crew ? [raidCard(crew, Boolean(store.played[crew.id]))] : [],
+    vaultOfTheDay: null,
+    payoff:
+      entry.clearedAt !== null
+        ? 'Your run is verified for today. The board resets at 00:00 UTC.'
+        : 'No verified cracks yet. Be the first.',
+    discussionUrl: null,
+  };
+}
+
+function begin(
+  store: DemoStore,
+  mode: string,
+  vaultId?: string
+): BeginAttemptResponse {
+  const dayKey = utcDay();
+  if (mode === 'race') {
+    const entry = entryFor(store, dayKey);
+    if (entry.clearedAt !== null)
+      throw new DemoError('You already cracked today’s vault.', 409);
+    if (entry.attempts >= RACE_RULES.MAX_ATTEMPTS_PER_DAY)
+      throw new DemoError('You have used all 30 attempts for today.', 409);
+    if (entry.openAttemptId) {
+      const open = store.attempts[entry.openAttemptId];
+      if (open && !open.settled) {
+        return {
+          serverNow: Date.now(),
+          attempt: attemptView(open),
+          vault: dailyView(dayKey),
+          entry: initResponse(store).entry,
+        };
+      }
+    }
+    const vault = dailyVault(dayKey);
+    const attempt: DemoAttempt = {
+      id: `a_demo_${Date.now()}`,
+      mode: 'race',
+      vaultId: `day_${dayKey}`,
+      dayKey,
+      startedAt: Date.now(),
+      status: 'active',
+      state: createInitialPlayState(asFloor(vault.layout)),
+      actions: [],
+      vaultLayout: vault.layout,
+      layoutTitle: vault.title,
+      firstStep: null,
+      settled: false,
+    };
+    store.attempts[attempt.id] = attempt;
+    entry.openAttemptId = attempt.id;
+    save(store);
+    return {
+      serverNow: Date.now(),
+      attempt: attemptView(attempt),
+      vault: dailyView(dayKey),
+      entry: initResponse(store).entry,
+    };
+  }
+  if (mode === 'training') {
+    if (store.profile.trainingDone)
+      throw new DemoError('Training is already complete.', 409);
+    const training = trainingVault();
+    const attempt: DemoAttempt = {
+      id: `a_demo_${Date.now()}`,
+      mode: 'training',
+      vaultId: 'training',
+      dayKey: 'training',
+      startedAt: Date.now(),
+      status: 'active',
+      state: createInitialPlayState(asFloor(training.race.layout)),
+      actions: [],
+      vaultLayout: training.race.layout,
+      layoutTitle: 'Practice Vault',
+      firstStep: training.training.firstStep,
+      settled: false,
+    };
+    store.attempts[attempt.id] = attempt;
+    save(store);
+    return {
+      serverNow: Date.now(),
+      attempt: attemptView(attempt),
+      vault: trainingView(),
+      entry: null,
+    };
+  }
+  if (mode === 'raid') {
+    const crew = crewVault();
+    const target =
+      crew && crew.id === vaultId ? crew : store.vaults[vaultId ?? ''];
+    if (!target) throw new DemoError('This raid vault was not found.', 404);
+    if (target.author.id === DEMO_USER.id)
+      throw new DemoError('You cannot raid your own vault.', 403);
+    const attempt: DemoAttempt = {
+      id: `a_demo_${Date.now()}`,
+      mode: 'raid',
+      vaultId: target.id,
+      dayKey: target.dayKey,
+      startedAt: Date.now(),
+      status: 'active',
+      state: createInitialPlayState(asFloor(target.layout)),
+      actions: [],
+      vaultLayout: target.layout,
+      layoutTitle: target.title,
+      firstStep: null,
+      settled: false,
+    };
+    store.attempts[attempt.id] = attempt;
+    store.played[target.id] = (store.played[target.id] ?? 0) + 1;
+    target.plays += 1;
+    save(store);
+    const view: RaidVaultView = {
+      ...raidCard(target, Boolean(store.played[target.id])),
+      layout: target.layout,
+    };
+    return {
+      serverNow: Date.now(),
+      attempt: attemptView(attempt),
+      vault: view,
+      entry: null,
+    };
+  }
+  throw new DemoError('Choose a race, training or raid attempt.');
+}
+
+function move(
+  store: DemoStore,
+  id: string,
+  target: Point
+): MoveAttemptResponse {
+  const attempt = store.attempts[id];
+  if (!attempt) throw new DemoError('That attempt was not found.', 404);
+  if (attempt.settled || attempt.status !== 'active')
+    throw new DemoError('This attempt has already ended.', 409);
+  if (
+    attempt.mode === 'training' &&
+    attempt.actions.length === 0 &&
+    attempt.firstStep &&
+    (target.x !== attempt.firstStep.x || target.y !== attempt.firstStep.y)
+  )
+    throw new DemoError('Start with the highlighted training step.');
+  const result = stepFloor(asFloor(attempt.vaultLayout), attempt.state, target);
+  if (result.nextState.turn !== attempt.state.turn + 1)
+    throw new DemoError('Move one adjacent tile, or wait on your tile.');
+  attempt.state = result.nextState;
+  attempt.actions = [...attempt.actions, { x: target.x, y: target.y }];
+  attempt.status =
+    result.nextState.status === 'cleared'
+      ? 'cleared'
+      : result.nextState.status === 'caught'
+        ? 'caught'
+        : 'active';
+  save(store);
+  return {
+    serverNow: Date.now(),
+    attempt: attemptView(attempt),
+    event: result.event,
+  };
+}
+
+function finish(store: DemoStore, id: string): FinishAttemptResponse {
+  const attempt = store.attempts[id];
+  if (!attempt) throw new DemoError('That attempt was not found.', 404);
+  const now = Date.now();
+  const countedMs = attempt.settled
+    ? 0
+    : Math.max(
+        0,
+        Math.min(now - attempt.startedAt, RACE_RULES.ATTEMPT_IDLE_CAP_MS)
+      );
+  const result =
+    attempt.state.status === 'cleared'
+      ? 'cleared'
+      : attempt.state.status === 'caught'
+        ? 'caught'
+        : 'abandoned';
+  if (!attempt.settled) {
+    attempt.settled = true;
+    attempt.status = result;
+    if (attempt.mode === 'race') {
+      const dayKey = attempt.dayKey;
+      const entry = entryFor(store, dayKey);
+      entry.totalMs += countedMs;
+      entry.attempts += 1;
+      entry.openAttemptId = null;
+      if (result === 'caught') {
+        entry.caught += 1;
+        entry.penaltyMs += RACE_RULES.CAUGHT_PENALTY_MS;
+      }
+      if (result === 'cleared') {
+        entry.clearedAt = now;
+        entry.clearMoves = attempt.state.turn;
+        const profile = store.profile;
+        const previous = profile.lastClearDay
+          ? Date.parse(`${profile.lastClearDay}T00:00:00Z`)
+          : null;
+        const current = Date.parse(`${dayKey}T00:00:00Z`);
+        profile.streak =
+          previous !== null && current - previous === 86400000
+            ? profile.streak + 1
+            : 1;
+        profile.lastClearDay = dayKey;
+        profile.clearedDays += 1;
+        profile.xp += 100;
+        const best = entry.totalMs + entry.penaltyMs;
+        profile.bestMs =
+          profile.bestMs === null ? best : Math.min(profile.bestMs, best);
+      }
+    } else if (attempt.mode === 'training' && result === 'cleared') {
+      store.profile.trainingDone = true;
+      store.profile.xp += 25;
+    } else if (attempt.mode === 'raid' && result === 'cleared') {
+      store.profile.raidsCleared += 1;
+      store.profile.xp += 20;
+      const target =
+        attempt.vaultId === 'crew_01'
+          ? crewVault()
+          : store.vaults[attempt.vaultId];
+      if (target) {
+        target.clears += 1;
+        const previous = target.times[DEMO_USER.username];
+        target.times[DEMO_USER.username] =
+          previous === undefined ? countedMs : Math.min(previous, countedMs);
+        if (attempt.vaultId !== 'crew_01') store.vaults[target.id] = target;
+      }
+    }
+    save(store);
+  }
+  const dayKey = attempt.mode === 'race' ? attempt.dayKey : utcDay();
+  const entry = attempt.mode === 'race' ? entryFor(store, dayKey) : null;
+  const lb = leaderboard(store, dayKey);
+  const rank = lb.you?.rank ?? null;
+  return {
+    serverNow: now,
+    result,
+    attempt: attemptView(attempt),
+    elapsedMs: countedMs,
+    entry: entry
+      ? {
+          totalMs: entry.totalMs,
+          penaltyMs: entry.penaltyMs,
+          attempts: entry.attempts,
+          caught: entry.caught,
+          hints: entry.hints,
+          clearedAt: entry.clearedAt,
+          clearMoves: entry.clearMoves,
+          openAttempt: null,
+        }
+      : null,
+    leaderboard: lb,
+    rank,
+    shareLine:
+      result === 'cleared' && entry
+        ? `Cracked in ${formatRaceTime(
+            entry.totalMs + entry.penaltyMs
+          )}, ${entry.attempts} ${entry.attempts === 1 ? 'try' : 'tries'}`
+        : result === 'cleared'
+          ? `Cracked in ${formatRaceTime(countedMs)}, 1 try`
+          : 'Attempt ended. The demo saved the result locally.',
+    message:
+      result === 'cleared'
+        ? attempt.mode === 'training'
+          ? 'Training clear. The builder is now unlocked.'
+          : 'Vault cracked. Your verified time is locked in for today.'
+        : 'Attempt ended. Failed attempts still count toward your total.',
+  };
 }
 
 function handle(method: string, url: URL, body: unknown): ApiResult {
-  const now = Date.now();
   const store = loadStore();
-  ensureSeeds(now, store);
-  settleAttempts(store, now);
+  const dayKey = utcDay();
   const path = url.pathname;
-
-  if (method === 'GET' && path === '/init') {
-    const competition = competitionAt(now);
+  if (method === 'GET' && path === '/init')
+    return { status: 200, body: initResponse(store) };
+  if (method === 'GET' && path === '/leaderboard') {
+    const requested = url.searchParams.get('day') ?? dayKey;
     return {
       status: 200,
       body: {
-        type: 'community-init',
-        serverNow: now,
-        competition,
-        user: DEMO_USER,
-        postId: null,
-        discussionUrl: null,
-        profile: store.profile,
-        draft: store.drafts[competition.id] ?? null,
-        publishedToday: store.published[competition.id] ?? null,
+        serverNow: Date.now(),
+        leaderboard: leaderboard(store, requested),
       },
     };
   }
-
-  if (method === 'GET' && path === '/vaults') {
-    const day = url.searchParams.get('day') ?? competitionAt(now).id;
-    if (!validDay(day) || day > competitionAt(now).id)
-      throw new DemoError('Choose today or a previous UTC date.');
-    const sort = url.searchParams.get('sort') ?? 'newest';
+  if (method === 'GET' && path === '/raids') {
+    const crew = crewVault();
+    return {
+      status: 200,
+      body: {
+        serverNow: Date.now(),
+        vaults: crew ? [raidCard(crew, Boolean(store.played[crew.id]))] : [],
+        vaultOfTheDay: null,
+      },
+    };
+  }
+  if (method === 'GET' && path === '/profile')
+    return {
+      status: 200,
+      body: { user: DEMO_USER, profile: profileView(store) },
+    };
+  if (method === 'POST' && path === '/begin-attempt') {
+    const mode =
+      body !== null && typeof body === 'object' && 'mode' in body
+        ? body.mode
+        : null;
+    const vaultId =
+      body !== null && typeof body === 'object' && 'vaultId' in body
+        ? body.vaultId
+        : undefined;
+    return {
+      status: 200,
+      body: begin(
+        store,
+        typeof mode === 'string' ? mode : '',
+        typeof vaultId === 'string' ? vaultId : undefined
+      ),
+    };
+  }
+  if (method === 'POST' && path === '/attempt-move') {
     if (
-      sort !== 'newest' &&
-      sort !== 'challenged' &&
-      sort !== 'unbeaten' &&
-      sort !== 'attempted' &&
-      sort !== 'escaped'
+      body === null ||
+      typeof body !== 'object' ||
+      !('attemptId' in body) ||
+      typeof body.attemptId !== 'string' ||
+      !('target' in body) ||
+      body.target === null ||
+      typeof body.target !== 'object' ||
+      !('x' in body.target) ||
+      !('y' in body.target) ||
+      typeof body.target.x !== 'number' ||
+      typeof body.target.y !== 'number'
     )
-      throw new DemoError('Unknown vault filter.');
-    const offset = Math.max(
-      0,
-      Math.min(100000, Number(url.searchParams.get('offset')) || 0)
-    );
-    const attemptFor = (vault: DemoVault) =>
-      store.attempts[`${vault.id}:${DEMO_USER.id}`] ?? null;
-    let list = Object.values(store.vaults).filter(
-      (vault) => vault.competitionId === day
-    );
-    if (sort === 'challenged')
-      list = list.sort(
-        (a, b) =>
-          b.counts.challengers - a.counts.challengers ||
-          b.publishedAt - a.publishedAt
-      );
-    else if (sort === 'unbeaten')
-      list = list
-        .filter((vault) => vault.counts.escaped === 0)
-        .sort((a, b) => b.publishedAt - a.publishedAt);
-    else if (sort === 'attempted')
-      list = list
-        .filter((vault) => attemptFor(vault))
-        .sort(
-          (a, b) =>
-            (attemptFor(b)?.startedAt ?? 0) -
-            (attemptFor(a)?.startedAt ?? 0)
-        );
-    else if (sort === 'escaped')
-      list = list
-        .filter((vault) => attemptFor(vault)?.status === 'escaped')
-        .sort((a, b) => b.publishedAt - a.publishedAt);
-    else list = list.sort((a, b) => b.publishedAt - a.publishedAt);
-    const page = list.slice(offset, offset + 24);
+      throw new DemoError('A move needs an attempt and a board tile.');
     return {
       status: 200,
-      body: {
-        vaults: page.map((vault) => toPublic(store, vault, now)),
-        nextOffset: page.length === 24 ? offset + 24 : null,
-        competition: competitionAt(now, day),
-        serverNow: now,
-      },
+      body: move(store, body.attemptId, { x: body.target.x, y: body.target.y }),
     };
   }
-
-  const vaultMatch = /^\/vaults\/([^/]+)$/.exec(path);
-  if (method === 'GET' && vaultMatch) {
-    const id = decodeURIComponent(vaultMatch[1] ?? '');
-    return {
-      status: 200,
-      body: {
-        vault: toPublic(store, requireVault(store, id), now),
-        serverNow: now,
-      },
-    };
+  if (method === 'POST' && path === '/finish-attempt') {
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      !('attemptId' in body) ||
+      typeof body.attemptId !== 'string'
+    )
+      throw new DemoError('Finish needs an attempt identifier.');
+    return { status: 200, body: finish(store, body.attemptId) };
   }
-
-  const actionMatch = /^\/vaults\/([^/]+)\/(start|action)$/.exec(path);
-  if (method === 'POST' && actionMatch) {
-    const id = decodeURIComponent(actionMatch[1] ?? '');
-    const action = actionMatch[2];
-    const vault = requireVault(store, id);
-    if (action === 'start') {
-      if (vault.creator.id === DEMO_USER.id)
-        throw new DemoError(
-          'You cannot challenge your own vault. Use creator playtest.',
-          403
-        );
-      const cycle = competitionAt(now, vault.competitionId);
-      if (cycle.status !== 'open')
-        throw new DemoError(
-          'This cycle has ended. View its reveal in the archive.',
-          410
-        );
-      const key = `${vault.id}:${DEMO_USER.id}`;
-      const existing = store.attempts[key];
-      if (existing)
-        return {
-          status: 200,
-          body: {
-            ok: true,
-            attempt: publicAttempt(existing),
-            vault: toPublic(store, vault, now),
-            serverNow: now,
-          },
-        };
-      const attempt: DemoAttempt = {
-        id: key,
-        vaultId: vault.id,
-        userId: DEMO_USER.id,
-        competitionId: cycle.id,
-        startedAt: now,
-        completedAt: null,
-        deadline: Math.min(now + ATTEMPT_DURATION_MS, cycle.endsAt),
-        status: 'in_progress',
-        revision: 0,
-        state: createInitialPlayState(asFloor(vault.layout)),
-        lastCommand: null,
-      };
-      store.attempts[key] = attempt;
-      vault.counts.challengers += 1;
-      store.profile.uniqueVaultsChallenged += 1;
-      saveStore(store);
+  if (method === 'POST' && path === '/hint') {
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      !('attemptId' in body) ||
+      typeof body.attemptId !== 'string'
+    )
+      throw new DemoError('Hints need an attempt identifier.');
+    const attempt = store.attempts[body.attemptId];
+    if (!attempt) throw new DemoError('That attempt was not found.', 404);
+    if (attempt.mode !== 'race')
       return {
         status: 200,
         body: {
-          ok: true,
-          attempt: publicAttempt(attempt),
-          vault: toPublic(store, vault, now),
-          serverNow: now,
+          hint: 'Training hints: collect the diamond, then reach the green exit.',
+          hintsUsed: 0,
+          penaltyMs: 0,
         },
       };
-    }
-
-    const raw = requestBody(body);
-    const rawTarget = raw.target;
-    let target: Point | 'abandon';
-    if (rawTarget === 'abandon') target = 'abandon';
-    else if (gridPoint(rawTarget))
-      target = { x: rawTarget.x, y: rawTarget.y };
-    else
-      throw new DemoError(
-        'Action needs a valid target, revision and command identifier.'
-      );
-    const commandId = raw.commandId;
-    const revision = raw.revision;
-    if (
-      !isString(commandId) ||
-      !/^[a-zA-Z0-9_-]{8,80}$/.test(commandId) ||
-      !isInteger(revision) ||
-      revision < 0
-    )
-      throw new DemoError(
-        'Action needs a valid target, revision and command identifier.'
-      );
-    const key = `${vault.id}:${DEMO_USER.id}`;
-    const record = store.attempts[key];
-    if (!record)
-      throw new DemoError('Begin your official attempt first.', 409);
-    if (record.lastCommand?.id === commandId) {
-      const last = record.lastCommand;
-      if (
-        last.revision !== revision ||
-        JSON.stringify(last.target) !== JSON.stringify(target)
-      )
-        throw new DemoError(
-          'Command identifier already used for another action.',
-          409
-        );
+    const entry = entryFor(store, attempt.dayKey);
+    if (entry.hints >= RACE_RULES.MAX_HINTS_PER_DAY)
       return {
         status: 200,
-        body: { ok: true, attempt: publicAttempt(record), serverNow: now },
+        body: {
+          hint: null,
+          hintsUsed: entry.hints,
+          penaltyMs: entry.penaltyMs,
+        },
       };
-    }
-    if (record.status !== 'in_progress')
-      throw new DemoError(
-        'Your official attempt is already consumed.',
-        409
-      );
-    if (revision !== record.revision)
-      throw new DemoError(
-        'Your run changed in another tab. Resume the saved state.',
-        409
-      );
-    const expired = now >= record.deadline;
-    const result =
-      target === 'abandon' || expired
-        ? null
-        : stepFloor(asFloor(vault.layout), record.state, target);
-    if (result && result.nextState.turn !== record.state.turn + 1)
-      throw new DemoError(
-        'Move one adjacent tile, or wait on your current tile.'
-      );
-    const state = result?.nextState ?? record.state;
-    const status: DemoAttempt['status'] =
-      expired ||
-      target === 'abandon' ||
-      (state.turn >= VAULT_LIMITS.actions && state.status === 'playing')
-        ? 'abandoned'
-        : state.status === 'cleared'
-          ? 'escaped'
-          : state.status === 'caught'
-            ? 'caught'
-            : 'in_progress';
-    const updated: DemoAttempt = {
-      ...record,
-      state,
-      status,
-      completedAt:
-        status === 'in_progress' ? null : expired ? record.deadline : now,
-      revision: record.revision + 1,
-      lastCommand: { id: commandId, revision, target },
-    };
-    store.attempts[key] = updated;
-    if (status === 'escaped') {
-      vault.counts.escaped += 1;
-      store.profile.successfulHeists += 1;
-    } else if (status === 'caught') {
-      vault.counts.caught += 1;
-      store.profile.failedChallenges += 1;
-    } else if (status === 'abandoned') {
-      vault.counts.abandoned += 1;
-      store.profile.failedChallenges += 1;
-    }
-    saveStore(store);
+    entry.hints += 1;
+    entry.penaltyMs += RACE_RULES.HINT_PENALTY_MS;
+    save(store);
     return {
       status: 200,
-      body: { ok: true, attempt: publicAttempt(updated), serverNow: now },
+      body: {
+        hint: 'A hint costs 20 seconds in the real race. In this demo, follow the glowing adjacent tiles.',
+        hintsUsed: entry.hints,
+        penaltyMs: entry.penaltyMs,
+      },
     };
   }
-
   if (method === 'POST' && path === '/draft') {
-    const raw = requestBody(body);
-    const cycle = competitionAt(now);
-    if (raw.competitionId !== cycle.id)
-      throw new DemoError(
-        'The UTC day changed. Refresh before saving.',
-        409
-      );
-    const title = allowedTitle(raw.title);
-    const parsed = parseLayout(raw.layout);
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      !('title' in body) ||
+      !('layout' in body)
+    )
+      throw new DemoError('Draft needs a title and layout.');
+    const title = allowedTitle(body.title);
+    const parsed = parseLayout(body.layout);
     if (!title || !parsed.ok)
       throw new DemoError(
         parsed.ok ? 'Choose a preset vault title.' : parsed.message
       );
-    if (store.published[cycle.id])
+    if (!store.profile.trainingDone && store.profile.clearedDays === 0)
       throw new DemoError(
-        'Your published vault is frozen for this cycle.',
-        409
+        'Clear today’s vault or finish training to unlock the builder.',
+        403
       );
-    const first = !store.drafts[cycle.id];
-    const draft: VaultDraft = {
-      title,
-      layout: parsed.layout,
-      competitionId: cycle.id,
-      updatedAt: now,
-    };
-    store.drafts[cycle.id] = draft;
-    if (first) store.profile.vaultsCreated += 1;
-    saveStore(store);
+    if (store.published[dayKey])
+      throw new DemoError('Your vault is already published for today.', 409);
+    const draft = { title, layout: parsed.layout, updatedAt: Date.now() };
+    store.drafts[dayKey] = draft;
+    save(store);
     return {
       status: 200,
-      body: { ok: true, draft, message: 'Draft saved privately.' },
+      body: { ok: true, draft, message: 'Draft saved locally.' },
     };
   }
-
   if (method === 'POST' && path === '/vaults') {
-    const raw = requestBody(body);
-    const cycle = competitionAt(now);
-    if (raw.competitionId !== cycle.id)
-      throw new DemoError(
-        'The UTC day changed. Save and prove a vault for the new day.',
-        409
-      );
-    const title = allowedTitle(raw.title);
-    const parsed = parseLayout(raw.layout);
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      !('title' in body) ||
+      !('layout' in body) ||
+      !('solution' in body)
+    )
+      throw new DemoError('Publish needs a title, layout and recorded escape.');
+    const title = allowedTitle(body.title);
+    const parsed = parseLayout(body.layout);
     if (!title || !parsed.ok)
       throw new DemoError(
         parsed.ok ? 'Choose a preset vault title.' : parsed.message
       );
-    const proof = validateSolution(parsed.layout, raw.solution);
-    if (!proof.ok) throw new DemoError(proof.message);
-    if (store.published[cycle.id])
+    if (!store.profile.trainingDone && store.profile.clearedDays === 0)
       throw new DemoError(
-        'You already published a vault today. It is immutable until the next cycle.',
-        409
+        'Clear today’s vault or finish training to unlock the builder.',
+        403
       );
-    const id = `v_${cycle.id}_${DEMO_USER.id}`;
+    if (store.published[dayKey])
+      throw new DemoError('You already published a vault today.', 409);
+    const proof = validateSolution(parsed.layout, body.solution);
+    if (!proof.ok) throw new DemoError(proof.message);
+    const bounds = validateVaultForPublish(parsed.layout);
+    if (!bounds.ok || !bounds.metrics.difficulty)
+      throw new DemoError(bounds.message);
+    const id = `v_demo_${dayKey}`;
     const vault: DemoVault = {
       id,
       title,
       layout: parsed.layout,
-      creator: DEMO_USER,
-      competitionId: cycle.id,
-      publishedAt: now,
+      author: DEMO_USER,
+      publishedAt: Date.now(),
+      dayKey,
+      difficulty: bounds.metrics.difficulty,
+      par: bounds.metrics.par ?? proof.state.turn,
       solution: proof.actions,
-      solutionRoute: proof.state.route,
-      counts: { challengers: 0, escaped: 0, caught: 0, abandoned: 0 },
+      isCrew: false,
+      hidden: false,
+      plays: 0,
+      clears: 0,
+      times: {},
     };
     store.vaults[id] = vault;
-    store.published[cycle.id] = id;
-    if (!store.drafts[cycle.id]) store.profile.vaultsCreated += 1;
+    store.published[dayKey] = id;
     store.profile.published += 1;
-    saveStore(store);
+    store.profile.xp += 50;
+    save(store);
+    const response: PublishVaultResponse = {
+      vault: {
+        id,
+        title,
+        author: DEMO_USER,
+        publishedAt: vault.publishedAt,
+        difficulty: vault.difficulty,
+        par: vault.par,
+        expiresAt: vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS,
+        plays: 0,
+        clears: 0,
+        isCrew: false,
+      },
+      message: 'Vault published locally for the demo.',
+      metrics: {
+        par: vault.par,
+        difficulty: vault.difficulty,
+        optimalSolutions: bounds.metrics.optimalSolutions,
+        nearOptimalSolutions: bounds.metrics.nearOptimalSolutions,
+        decoyBranches: bounds.metrics.decoyBranches,
+      },
+    };
+    return { status: 201, body: response };
+  }
+  if (
+    method === 'POST' &&
+    path.startsWith('/raids/') &&
+    path.endsWith('/report')
+  ) {
+    const id = decodeURIComponent(
+      path.slice('/raids/'.length, -'/report'.length)
+    );
+    if (!store.vaults[id] && id !== 'crew_01')
+      throw new DemoError('This raid vault was not found.', 404);
+    const reasons =
+      body !== null &&
+      typeof body === 'object' &&
+      'reason' in body &&
+      typeof body.reason === 'string'
+        ? body.reason
+        : '';
+    if (!['unsafe', 'unfair', 'broken'].includes(reasons))
+      throw new DemoError('Choose a report reason.');
+    const reports = store.reports[id] ?? [];
+    if (reports.includes(DEMO_USER.id))
+      throw new DemoError('You already reported this vault.', 409);
+    store.reports[id] = [...reports, DEMO_USER.id];
+    save(store);
+    const response: ReportVaultResponse = {
+      ok: true,
+      hidden: false,
+      message: 'Report recorded locally. Moderation is disabled in the demo.',
+    };
+    return { status: 200, body: response };
+  }
+  if (method === 'POST' && path === '/comment-result')
     return {
-      status: 201,
+      status: 200,
       body: {
         ok: true,
-        vault: toPublic(store, vault, now),
         message:
-          'Vault published. Your solution stays private until 00:00 UTC.',
+          'Demo only. Open Vaultline on Reddit to post on the daily thread.',
       },
     };
-  }
-
-  if (method === 'GET' && path === '/profile') {
-    const offset = Math.max(
-      0,
-      Number(url.searchParams.get('offset')) || 0
-    );
-    const mine = Object.values(store.vaults)
-      .filter((vault) => vault.creator.id === DEMO_USER.id)
-      .sort((a, b) => b.publishedAt - a.publishedAt);
-    const page = mine.slice(offset, offset + 20);
-    return {
-      status: 200,
-      body: {
-        user: DEMO_USER,
-        stats: store.profile,
-        vaults: page.map((vault) => toPublic(store, vault, now)),
-        nextOffset: page.length === 20 ? offset + 20 : null,
-      },
-    };
-  }
-
-  if (method === 'GET' && path === '/archive') {
-    const current = competitionAt(now).id;
-    const days = new Set<string>();
-    for (const vault of Object.values(store.vaults))
-      if (vault.competitionId < current) days.add(vault.competitionId);
-    return {
-      status: 200,
-      body: {
-        competitions: [...days]
-          .sort()
-          .reverse()
-          .map((day) => competitionAt(now, day)),
-        serverNow: now,
-      },
-    };
-  }
-
-  if (method === 'GET' && path === '/leaders') {
-    const category =
-      url.searchParams.get('category') === 'published'
-        ? 'published'
-        : 'heists';
-    const leaders: CommunityLeaders = [
-      ...demoLeaders.map((leader) => ({ ...leader, isYou: false })),
-      {
-        username: DEMO_USER.username,
-        successfulHeists: store.profile.successfulHeists,
-        published: store.profile.published,
-        isYou: true,
-      },
-    ]
-      .sort((a, b) =>
-        category === 'heists'
-          ? b.successfulHeists - a.successfulHeists
-          : b.published - a.published
-      )
-      .slice(0, 10);
-    return { status: 200, body: { leaders } };
-  }
-
   if (method === 'POST' && path === '/maintenance')
     return {
       status: 403,
       body: { ok: false, message: 'Maintenance is internal.' },
     };
-
   return {
     status: 404,
-    body: { ok: false, message: 'Unknown community endpoint.' },
+    body: { ok: false, message: 'Unknown vault endpoint.' },
   };
 }
 

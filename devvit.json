@@ -4,10 +4,7 @@
   "permissions": {
     "redis": true,
     "reddit": {
-      "asUser": [
-        "SUBMIT_COMMENT",
-        "SUBSCRIBE_TO_SUBREDDIT"
-      ]
+      "asUser": ["SUBMIT_COMMENT"]
     }
   },
   "post": {
@@ -30,20 +27,23 @@
   "menu": {
     "items": [
       {
-        "label": "Post Today's Community Vaults",
-        "description": "Open the daily Vaultline creation and challenge thread",
+        "label": "Post Today's Vaultline Race",
+        "description": "Create the daily Vaultline race thread",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
+      },
+      {
+        "label": "Pin Vaultline Race Rules",
+        "description": "Post and pin the rules and result format in this Vaultline thread",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/pin-rules"
       }
     ]
   },
   "scheduler": {
     "tasks": {
-      "daily-vault": {
-        "endpoint": "/internal/scheduler/daily-vault",
-        "cron": "0 0 * * *"
-      },
       "settle-attempts": {
         "endpoint": "/internal/scheduler/settle-attempts",
         "cron": "* * * * *"
@@ -51,7 +51,6 @@
     }
   },
   "triggers": {
-    "onAppInstall": "/internal/triggers/on-app-install",
     "onPostDelete": "/internal/triggers/on-post-delete",
     "onCommentDelete": "/internal/triggers/on-comment-delete"
   },

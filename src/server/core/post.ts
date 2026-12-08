@@ -1,5 +1,12 @@
 import { context, reddit, redis } from '@devvit/web/server';
-import { getUtcDayKey } from '../../shared/daily';
+import { caseNumberFor, formatShareLine } from '../../shared/race';
+import { CommunityError, type CommunityRedis } from '../communityStore';
+
+export const postKeys = {
+  dayOf: (id: string) => `vaultline:post:${id}:dayKey`,
+  daily: (day: string) => `vaultline:posted:${day}`,
+  pinned: (id: string) => `vaultline:pinned:${id}`,
+};
 
 export type PostDeps = {
   subredditName?: string;
@@ -8,21 +15,11 @@ export type PostDeps = {
     subredditName?: string;
     entry?: string;
   }) => Promise<{ id: `t3_${string}` | string }>;
-  setPostFlair?: (opts: {
-    postId: `t3_${string}`;
-    subredditName: string;
-    text: string;
-    textColor?: 'light' | 'dark';
-    backgroundColor?: string;
-  }) => Promise<void>;
-  submitComment: (opts: {
-    id: `t3_${string}`;
-    text: string;
-  }) => Promise<{
+  submitComment: (opts: { id: `t3_${string}`; text: string }) => Promise<{
     id: string;
     distinguish: (sticky?: boolean) => Promise<void>;
   }>;
-  redisSet: (key: string, value: string) => Promise<unknown>;
+  redis: CommunityRedis;
 };
 
 const defaultPostDeps: PostDeps = {
@@ -30,21 +27,32 @@ const defaultPostDeps: PostDeps = {
     return context.subredditName;
   },
   submitCustomPost: (opts) => reddit.submitCustomPost(opts),
-  setPostFlair: (opts) => reddit.setPostFlair(opts),
   submitComment: (opts) => reddit.submitComment(opts),
-  redisSet: (k, v) => redis.set(k, v),
+  redis,
 };
 
-function isT3(val: string): val is `t3_${string}` {
-  return val.startsWith('t3_');
+export function isT3(
+  value: string | null | undefined
+): value is `t3_${string}` {
+  return typeof value === 'string' && /^t3_[a-z0-9]+$/i.test(value);
+}
+
+function utcDayKey(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
 }
 
 export async function createPost(
   targetDayKey?: string,
   deps: PostDeps = defaultPostDeps
 ) {
-  const dayKey = targetDayKey ?? getUtcDayKey();
-  const title = `Vaultline · ${dayKey} · Build your vault. Challenge the community.`;
+  const dayKey = targetDayKey ?? utcDayKey();
+  const key = postKeys.daily(dayKey);
+  const existing = await deps.redis.get(key);
+  if (isT3(existing)) return { id: existing };
+  const title = `Vaultline — Case #${String(caseNumberFor(dayKey)).padStart(
+    3,
+    '0'
+  )}: crack today's vault`;
 
   const post = await deps.submitCustomPost({
     title,
@@ -53,40 +61,33 @@ export async function createPost(
   });
 
   await Promise.all([
-    deps.redisSet(`vaultline:post:${post.id}:dayKey`, dayKey),
-    deps.redisSet(`vaultline:posted:${dayKey}`, post.id),
+    deps.redis.set(postKeys.dayOf(post.id), dayKey),
+    deps.redis.set(key, post.id),
   ]);
-
-  if (deps.setPostFlair && deps.subredditName && isT3(post.id)) {
-    try {
-      await deps.setPostFlair({
-        postId: post.id,
-        subredditName: deps.subredditName,
-        text: `Community Heists · ${dayKey}`,
-        textColor: 'light',
-        backgroundColor: '#16324F',
-      });
-    } catch {
-      // Flair templates or permissions vary by subreddit; never fail post creation
-    }
-  }
-
-  if (isT3(post.id)) {
-    try {
-      const comment = await deps.submitComment({
-        id: post.id,
-        text: `**VAULTLINE — ${dayKey} community vaults**\n\nBuild an 8×8 vault, prove your escape, then challenge other creators. One published vault and one official attempt per opponent's vault each day.\n\nSolutions reveal at **00:00 UTC**. Discuss your heists here; keep active-day routes spoiler-free.`,
-      });
-      await deps.redisSet(`vaultline:pinned:${post.id}`, comment.id);
-      try {
-        await comment.distinguish(true);
-      } catch {
-        // Non-mod playtest environments may disallow distinguish; reply threading still works
-      }
-    } catch (err) {
-      console.warn('Could not pre-create pinned thread comment:', err);
-    }
-  }
-
   return post;
+}
+
+export async function pinRaceRules(
+  postId: string | undefined,
+  deps: PostDeps = defaultPostDeps
+) {
+  const day = isT3(postId)
+    ? await deps.redis.get(postKeys.dayOf(postId))
+    : null;
+  if (!day || !isT3(postId))
+    throw new CommunityError('Open a Vaultline race post first.');
+  const key = postKeys.pinned(postId);
+  if (await deps.redis.get(key)) return;
+  const comment = await deps.submitComment({
+    id: postId,
+    text: [
+      `**Daily Vault Race — ${day} UTC**`,
+      '',
+      'Collect the diamond and reach the exit. Your time includes every attempt. Getting caught adds 10 seconds; a hint adds 20 seconds.',
+      '',
+      `Result format: \`${formatShareLine(41_000, 2)}\``,
+    ].join('\n'),
+  });
+  await deps.redis.set(key, comment.id);
+  await comment.distinguish(true);
 }

@@ -37,6 +37,7 @@ type VaultBoardProps = {
   highlightSlots?: Point[] | undefined;
   selectedSlot?: Point | null;
   interactive?: boolean;
+  requiredStep?: Point | null;
   editorMode?: boolean;
   onCellTap: (p: Point) => void;
 };
@@ -55,6 +56,7 @@ export const VaultBoard = ({
   highlightSlots,
   selectedSlot,
   interactive = true,
+  requiredStep = null,
   editorMode = false,
   onCellTap,
 }: VaultBoardProps) => {
@@ -78,6 +80,12 @@ export const VaultBoard = ({
   const cx = (x: number) => padX + x * cell + cell / 2;
   const cy = (y: number) => padTop + y * cell + cell / 2;
   const characterPixel = 1.8;
+  const canMoveTo = (point: Point) =>
+    status === 'playing' &&
+    (requiredStep
+      ? samePoint(requiredStep, point)
+      : isAdjacentOrSame(playerPos, point)) &&
+    !isWall(floor, point);
 
   const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
 
@@ -552,11 +560,7 @@ export const VaultBoard = ({
             Array.from({ length: floor.size }).map((__, x) => {
               const p = { x, y };
               const wall = isWall(floor, p);
-              const canReach =
-                interactive &&
-                status === 'playing' &&
-                !wall &&
-                isAdjacentOrSame(playerPos, p);
+              const canReach = !editorMode && canMoveTo(p);
               const isWaitTile = samePoint(playerPos, p);
               const isSlot = slotSet.has(`${x},${y}`);
               const isSelectedSlot =
@@ -813,8 +817,8 @@ export const VaultBoard = ({
                     )}
 
                   {/* First-Move Pulsing Pixel Guide */}
-                  {pulseTile &&
-                    samePoint(pulseTile, p) &&
+                  {(requiredStep ?? pulseTile) &&
+                    samePoint((requiredStep ?? pulseTile)!, p) &&
                     status === 'playing' && (
                       <g className="animate-pulse" pointerEvents="none">
                         <rect
@@ -1817,10 +1821,7 @@ export const VaultBoard = ({
               Array.from({ length: floor.size }).map((__, x) => {
                 const p = { x, y };
                 const wall = isWall(floor, p);
-                const canReach =
-                  status === 'playing' &&
-                  !wall &&
-                  isAdjacentOrSame(playerPos, p);
+                const canReach = canMoveTo(p);
                 const isSlot = slotSet.has(`${x},${y}`);
                 return (
                   <rect
@@ -1831,12 +1832,58 @@ export const VaultBoard = ({
                     height={cell}
                     fill="transparent"
                     role="button"
-                    aria-label={`Tile ${x + 1}, ${y + 1}${wall ? ', wall' : ''}`}
+                    aria-label={
+                      !editorMode && canReach && samePoint(p, playerPos)
+                        ? 'Wait on your tile'
+                        : `Tile ${x + 1}, ${y + 1}${wall ? ', wall' : ''}`
+                    }
+                    aria-disabled={!(editorMode || canReach)}
                     data-cell={`${x},${y}`}
                     tabIndex={editorMode || canReach ? 0 : -1}
-                    onClick={() => onCellTap(p)}
+                    onClick={(event) => {
+                      if (editorMode || canReach) {
+                        onCellTap(p);
+                        return;
+                      }
+                      const square =
+                        event.currentTarget.getBoundingClientRect();
+                      const snap = [
+                        {
+                          point: { x: x - 1, y },
+                          distance: event.clientX - square.left,
+                        },
+                        {
+                          point: { x: x + 1, y },
+                          distance: square.right - event.clientX,
+                        },
+                        {
+                          point: { x, y: y - 1 },
+                          distance: event.clientY - square.top,
+                        },
+                        {
+                          point: { x, y: y + 1 },
+                          distance: square.bottom - event.clientY,
+                        },
+                      ]
+                        .filter(
+                          ({ point, distance }) =>
+                            distance >= 0 &&
+                            distance <= 5 &&
+                            point.x >= 0 &&
+                            point.x < floor.size &&
+                            point.y >= 0 &&
+                            point.y < floor.size &&
+                            !samePoint(point, playerPos) &&
+                            canMoveTo(point)
+                        )
+                        .sort((a, b) => a.distance - b.distance)[0];
+                      if (snap) onCellTap(snap.point);
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (
+                        (e.key === 'Enter' || e.key === ' ') &&
+                        (editorMode || canReach)
+                      ) {
                         e.preventDefault();
                         onCellTap(p);
                       }
