@@ -19,6 +19,7 @@ import type {
   FinishAttemptResponse,
   InitResponse,
   RaidCard,
+  RaidTopRow,
   RaidVaultView,
 } from '../shared/raceApi';
 import type { Point } from '../shared/types';
@@ -215,6 +216,7 @@ function Leaderboard({ init }: { init: InitResponse }) {
 
 function RaidList({
   cards,
+  recent,
   onRaid,
   onReport,
   onToggleReport,
@@ -222,6 +224,7 @@ function RaidList({
   busy,
 }: {
   cards: RaidCard[];
+  recent: RaidCard | null;
   onRaid: (card: RaidCard) => void;
   onReport: (id: string, reason: 'unsafe' | 'unfair' | 'broken') => void;
   onToggleReport: (id: string) => void;
@@ -239,77 +242,87 @@ function RaidList({
         </span>
       }
     >
-      {cards.length === 0 ? (
+      {cards.length === 0 && (
         <p className="text-sm text-[#a8b8cc]">
-          No live raids yet. Publish a vault to open the queue.
+          You’re up to date. New vaults will appear here as they’re published.
         </p>
-      ) : (
-        cards.map((card) => (
-          <div
-            key={card.id}
-            className="border-2 border-[#24384e] bg-[#0b1320] p-2"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm text-[#f5ebd6]">{card.title}</p>
-                <p className="font-mono text-xs text-[#92abbd]">
-                  by {card.author.username}
-                  {card.isCrew ? ' · Crew' : ''}
-                </p>
-              </div>
-              <DifficultyChip difficulty={card.difficulty} />
+      )}
+      {[...cards, ...(recent ? [recent] : [])].map((card) => (
+        <div
+          key={card.id}
+          className="border-2 border-[#24384e] bg-[#0b1320] p-2"
+        >
+          {card.played && (
+            <p className="mb-1 text-xs font-mono text-[#e6c46e]">LAST RAID</p>
+          )}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-sm text-[#f5ebd6]">{card.title}</p>
+              <p className="font-mono text-xs text-[#92abbd]">
+                by {card.author.username}
+                {card.isCrew ? ' · Crew' : ''}
+              </p>
             </div>
-            <p className="mt-1 font-mono text-xs text-[#a8b8cc]">
-              PAR {card.par} · {card.plays} plays · {card.clears} cracks
-            </p>
-            {card.top3.length > 0 && (
-              <ol className="mt-1 flex flex-col gap-0.5 font-mono text-xs text-[#99f6e4]">
-                {card.top3.map((row) => (
-                  <li key={row.rank}>
-                    #{row.rank} {row.username} — {formatRaceTime(row.timeMs)}
-                  </li>
-                ))}
-              </ol>
-            )}
-            <div className="mt-2 flex gap-2">
+            <DifficultyChip difficulty={card.difficulty} />
+          </div>
+          <p className="mt-1 font-mono text-xs text-[#a8b8cc]">
+            PAR {card.par} · {card.plays} plays · {card.clears} cracks
+          </p>
+          <RaidTimes rows={card.top3} />
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              className="px-btn px-btn--teal min-h-[38px] flex-1 text-xs"
+              disabled={busy}
+              onClick={() => onRaid(card)}
+            >
+              {card.played ? 'Open last raid' : 'Raid vault'}
+            </button>
+            {card.played && (
               <button
                 type="button"
-                className="px-btn px-btn--teal min-h-[38px] flex-1 text-xs"
-                disabled={busy}
-                onClick={() => onRaid(card)}
+                className="px-btn px-2 text-xs"
+                onClick={() => onToggleReport(card.id)}
+                aria-label={`Report ${card.title}`}
               >
-                {card.played ? 'Raid again' : 'Raid vault'}
+                Report
               </button>
-              {!card.isOwn && (
-                <button
-                  type="button"
-                  className="px-btn px-2 text-xs"
-                  onClick={() => onToggleReport(card.id)}
-                  aria-label={`Report ${card.title}`}
-                >
-                  Report
-                </button>
-              )}
-            </div>
-            {reporting === card.id && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {(['unsafe', 'unfair', 'broken'] as const).map((reason) => (
-                  <button
-                    key={reason}
-                    type="button"
-                    className="px-btn min-h-[34px] px-2 text-xs"
-                    disabled={busy}
-                    onClick={() => onReport(card.id, reason)}
-                  >
-                    {reason}
-                  </button>
-                ))}
-              </div>
             )}
           </div>
-        ))
-      )}
+          {reporting === card.id && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {(['unsafe', 'unfair', 'broken'] as const).map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  className="px-btn min-h-[34px] px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => onReport(card.id, reason)}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
     </Section>
+  );
+}
+
+function RaidTimes({ rows }: { rows: RaidTopRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <ol
+      aria-label="Fastest raid clears"
+      className="mt-1 flex flex-col gap-0.5 font-mono text-xs text-[#99f6e4]"
+    >
+      {rows.map((row) => (
+        <li key={row.rank} className="wrap-anywhere">
+          #{row.rank} {row.username} — {formatRaceTime(row.timeMs)}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -455,16 +468,18 @@ function Dossier({
     : result.entry
       ? result.entry.totalMs + result.entry.penaltyMs
       : result.elapsedMs;
-  const primary = training
-    ? 'Back to the races'
-    : cleared
-      ? 'View today’s standings'
-      : 'Try the vault again';
+  const primary = !cleared
+    ? 'Try the vault again'
+    : mode === 'raid'
+      ? 'Back to the raid queue'
+      : training
+        ? 'Back to the race'
+        : 'View today’s standings';
   return (
     <div className="community-shell flex min-h-screen flex-col justify-center gap-4 py-8">
       <section className="px-panel px-panel--gold flex flex-col items-center gap-3 p-5 text-center">
         <p className="px-label text-[11px] tracking-[0.2em] text-[#e6c46e]">
-          {training
+          {training && cleared
             ? 'TRAINING COMPLETE'
             : cleared
               ? 'VAULT CRACKED'
@@ -484,6 +499,7 @@ function Dossier({
           </p>
         )}
         <p className="text-sm leading-snug text-[#dbe4ee]">{result.message}</p>
+        {result.raid && <RaidTimes rows={result.raid.top3} />}
         {cleared && !training && (
           <p className="border-2 border-[#2f4d68] bg-[#0d1a29] px-3 py-2 font-mono text-sm text-[#99f6e4]">
             {result.shareLine}
@@ -497,7 +513,7 @@ function Dossier({
         >
           {primary}
         </button>
-        {cleared && !training && (
+        {cleared && mode === 'race' && discussionUrl && (
           <button
             type="button"
             className="px-btn min-h-[42px] w-full text-xs"
@@ -892,7 +908,12 @@ export const App = () => {
               return response.message;
             }}
             onPublish={async (title, layout, solution) => {
-              const response = await raceApi.publish(title, layout, solution);
+              const response = await raceApi.publish(
+                init.dayKey,
+                title,
+                layout,
+                solution
+              );
               showToast(response.message);
               await refresh(true);
               setView('lobby');
@@ -992,7 +1013,7 @@ export const App = () => {
           </p>
         </section>
 
-        {!init.trainingDone && (
+        {init.user && !init.trainingDone && (
           <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
             <div>
               <p className="px-label text-[10px] text-[#99f6e4]">FIRST TIME?</p>
@@ -1015,7 +1036,8 @@ export const App = () => {
 
         <RaidList
           cards={init.raids}
-          busy={busy}
+          recent={init.recentRaid}
+          busy={busy || !init.user}
           reporting={reporting}
           onRaid={(card) => void enter('raid', card.id)}
           onToggleReport={(id) =>
@@ -1040,12 +1062,10 @@ export const App = () => {
               <p className="font-mono text-xs text-[#a8b8cc]">
                 {init.builder.published.plays} plays ·{' '}
                 {init.builder.published.clears} cracks ·{' '}
-                {init.builder.published.isCrew
-                  ? 'Crew archive'
-                  : '72h raid window'}
+                {init.builder.published.hidden ? 'Hidden' : '72h raid window'}
               </p>
               <p className="text-xs text-[#92abbd]">
-                Owners never lose loot. Raids pay the raider, not the owner.
+                Your loot stays with you when anyone raids this vault.
               </p>
             </div>
           ) : init.builder.unlocked ? (
@@ -1067,6 +1087,31 @@ export const App = () => {
               Clear today’s vault or finish the practice run to unlock the
               builder.
             </p>
+          )}
+          {init.builder.earlierVaults.length > 0 && (
+            <details className="border-t border-[#24384e] pt-2 text-sm">
+              <summary className="cursor-pointer text-[#e6c46e]">
+                Earlier vaults
+              </summary>
+              <ul className="mt-2 flex flex-col gap-2">
+                {init.builder.earlierVaults.map((published) => (
+                  <li
+                    key={published.id}
+                    className="flex flex-wrap justify-between gap-2"
+                  >
+                    <span>{published.title}</span>
+                    <span className="font-mono text-xs text-[#a8b8cc]">
+                      {published.hidden
+                        ? 'Hidden'
+                        : published.archived
+                          ? 'Archived'
+                          : 'Live'}{' '}
+                      · {published.plays} plays · {published.clears} cracks
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </Section>
 

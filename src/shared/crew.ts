@@ -1,13 +1,15 @@
-import type { VaultLayout } from './layout';
-import { PRESET_VAULT_TITLES } from './layout';
+import { createInitialPlayState, DIR_DELTA, stepFloor } from './engine';
 import {
-  generateDailyVault,
-  validateDailyMetrics,
-  validateVaultForPublish,
-  type Difficulty,
-} from './race';
+  asFloor,
+  emptyLayout,
+  parseLayout,
+  PRESET_VAULT_TITLES,
+  validateSolution,
+} from './layout';
+import type { VaultLayout } from './layout';
+import { layoutHash, validateVaultForPublish, type Difficulty } from './race';
 import type { PublicUser } from './raceApi';
-import type { Point } from './types';
+import type { Direction, Point } from './types';
 
 export type CrewVault = {
   id: string;
@@ -31,54 +33,216 @@ const CREW_AUTHOR: PublicUser = {
   username: 'VaultlineCrew',
 };
 
-const seeds = [
-  ['2026-11-01', 1],
-  ['2026-11-02', 2],
-  ['2026-11-03', 3],
-  ['2026-11-04', 4],
-  ['2026-11-05', 5],
-  ['2026-11-06', 6],
-  ['2026-11-07', 7],
-  ['2026-11-08', 8],
-  ['2026-11-09', 9],
-  ['2026-11-10', 10],
-] as const;
+// Each Crew blueprint includes a recorded escape. '.' in a route means wait.
+const blueprints = [
+  {
+    rows: [
+      'GS......',
+      '#######.',
+      '.D..L...',
+      '.#######',
+      '....X...',
+      '.#####.#',
+      '........',
+      '........',
+    ],
+    escape: 'EEEEEESSWWWWWWWSSEEEE',
+  },
+  {
+    rows: [
+      'G..S....',
+      '#######.',
+      '.D..L...',
+      '.##.####',
+      '......X.',
+      '.######.',
+      '........',
+      '........',
+    ],
+    escape: 'EEEESSWWWWWWEESSEEE',
+  },
+  {
+    rows: [
+      'G....S..',
+      '###.###.',
+      '.D..L...',
+      '.#######',
+      '.......X',
+      '.######.',
+      '........',
+      '........',
+    ],
+    escape: 'WWSSWWWSSEEEEEEE',
+  },
+  {
+    rows: [
+      'G..S....',
+      '#.#####.',
+      '.D...l..',
+      '.#######',
+      '.......X',
+      '.######.',
+      '........',
+      '........',
+    ],
+    escape: 'WWSSWSSEEEEEEE',
+  },
+  {
+    rows: [
+      'G..X....',
+      '#######.',
+      '.D..l...',
+      '.##.####',
+      '........',
+      '.#####.#',
+      'S.......',
+      '........',
+    ],
+    escape: '.NNNNEEEEEEENNWWWW',
+  },
+  {
+    rows: [
+      'G.a...X.',
+      '#######.',
+      '.D..L...',
+      '.#######',
+      '........',
+      '.######.',
+      '......aS',
+      '........',
+    ],
+    escape: 'NNWWWWWWWNNEEEEEEENNW',
+  },
+  {
+    rows: [
+      'G...S...',
+      '#######.',
+      '.D..L...',
+      '.###.###',
+      '........',
+      '.#.#####',
+      '..X.....',
+      '........',
+    ],
+    escape: 'EEESSWWWWWWWSSEESS',
+  },
+  {
+    rows: [
+      'G......X',
+      '#######.',
+      '.D..l...',
+      '.#######',
+      '........',
+      '.#####.#',
+      '..S.....',
+      '........',
+    ],
+    escape: '.WWNNNNEEEEEEENN',
+  },
+  {
+    rows: [
+      'GS......',
+      '###g###.',
+      '.D..L...',
+      '.##g#g##',
+      '.......X',
+      '.#####.#',
+      '........',
+      '........',
+    ],
+    escape: 'EEEEEESSWWWWWWWSSEEEEEEE',
+  },
+  {
+    rows: [
+      'G....S..',
+      '##.####.',
+      '.D......',
+      '.#######',
+      '.......a',
+      '.######.',
+      '..a....X',
+      '........',
+    ],
+    escape: 'WWWSSWWSSSSEESS',
+  },
+];
+
+function parseBlueprint(rows: string[]): VaultLayout {
+  const draft = emptyLayout();
+  const vent: Point[] = [];
+  for (const [y, row] of rows.entries()) {
+    for (const [x, tile] of [...row].entries()) {
+      const point = { x, y };
+      if (tile === '#') draft.walls.push(point);
+      if (tile === 'S') draft.start = point;
+      if (tile === 'D') draft.loot = point;
+      if (tile === 'X') draft.exit = point;
+      if (tile === 'a') vent.push(point);
+      if (tile === 'L')
+        draft.lasers.push({ ...point, period: 3, onSteps: [1] });
+      if (tile === 'l')
+        draft.lasers.push({ ...point, period: 2, onSteps: [0] });
+      if (tile === 'G' || tile === 'g') {
+        const directions: Direction[] = tile === 'G' ? ['S', 'N', 'W'] : ['E'];
+        draft.guards.push({
+          id: `guard_${draft.guards.length + 1}`,
+          range: 1,
+          frames: directions.map((dir) => ({ ...point, dir })),
+        });
+      }
+    }
+  }
+  const [a, b] = vent;
+  if (a && b) draft.vents.push({ a, b });
+  const parsed = parseLayout(draft);
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.layout;
+}
+
+function recordedInputs(layout: VaultLayout, escape: string): Point[] {
+  const floor = asFloor(layout);
+  let state = createInitialPlayState(floor);
+  return [...escape].map((move) => {
+    const delta =
+      move === 'N' || move === 'E' || move === 'S' || move === 'W'
+        ? DIR_DELTA[move]
+        : { x: 0, y: 0 };
+    const target = { x: state.pos.x + delta.x, y: state.pos.y + delta.y };
+    state = stepFloor(floor, state, target).nextState;
+    return target;
+  });
+}
 
 let cached: CrewVault[] | null = null;
 
 export function crewVaults(): CrewVault[] {
   if (cached) return cached;
-  const vaults: CrewVault[] = [];
-  for (const [day, salt] of seeds) {
-    const generated = generateDailyVault(day, salt);
-    if (!generated) continue;
-    if (validateDailyMetrics(generated)) continue;
-    const publish = validateVaultForPublish(generated.layout);
-    if (!publish.ok) continue;
-    vaults.push({
-      id: `crew_${String(vaults.length + 1).padStart(2, '0')}`,
-      title:
-        PRESET_VAULT_TITLES[(vaults.length + 2) % PRESET_VAULT_TITLES.length]!,
+  cached = blueprints.map(({ rows, escape }, index) => {
+    const id = `crew_${String(index + 1).padStart(2, '0')}`;
+    const layout = parseBlueprint(rows);
+    const proof = validateSolution(layout, recordedInputs(layout, escape));
+    if (!proof.ok) throw new Error(`${id}: ${proof.message}`);
+    const { ok, message, metrics } = validateVaultForPublish(layout);
+    if (!ok || metrics.par === null || !metrics.difficulty)
+      throw new Error(`${id}: ${message}`);
+    return {
+      id,
+      title: PRESET_VAULT_TITLES[index]!,
       author: CREW_AUTHOR,
-      layout: generated.layout,
-      solution: generated.metrics.bestInputs,
-      solutionRoute: generated.metrics.bestRoute,
-      difficulty: generated.metrics.difficulty ?? 'Hard',
-      par: generated.metrics.par ?? 0,
+      layout,
+      solution: proof.actions,
+      solutionRoute: proof.state.route,
+      difficulty: metrics.difficulty,
+      par: metrics.par,
       metrics: {
-        optimalSolutions: generated.metrics.optimalSolutions,
-        nearOptimalSolutions: generated.metrics.nearOptimalSolutions,
-        decoyBranches: generated.metrics.decoyBranches,
+        optimalSolutions: metrics.optimalSolutions,
+        nearOptimalSolutions: metrics.nearOptimalSolutions,
+        decoyBranches: metrics.decoyBranches,
       },
-      hash: generated.hash,
-    });
-  }
-  if (vaults.length !== seeds.length)
-    throw new Error(
-      `Crew vault verification failed: ${vaults.length}/${seeds.length} verified.`
-    );
-  cached = vaults;
-  return vaults;
+      hash: layoutHash(layout),
+    };
+  });
+  return cached;
 }
 
 export function crewVault(id: string): CrewVault | null {

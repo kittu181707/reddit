@@ -58,7 +58,9 @@ export function createMemoryRedis() {
       if (options?.reverse) entries.reverse();
       if (options?.by === 'score')
         entries = entries.filter(
-          (e) => e.score >= Number(start) && e.score <= Number(stop)
+          (e) =>
+            e.score >= Number(options.reverse ? stop : start) &&
+            e.score <= Number(options.reverse ? start : stop)
         );
       else {
         const end = Number(stop);

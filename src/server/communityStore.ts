@@ -143,6 +143,8 @@ export const storeKeys = {
     `vl3:rate:${user}:${action}:${minute}`,
   draft: (day: string, user: string) => `vl3:draft:${day}:${user}`,
   raidIndex: 'vl3:raid:index',
+  ownerVaults: (user: string) => `vl3:raid:owner:${user}`,
+  crownScores: (day: string) => `vl3:raid:crown:${day}`,
   raidVault: (id: string) => `vl3:raid:vault:${id}`,
   raidOpen: (vault: string, user: string) => `vl3:raid:open:${vault}:${user}`,
   raidScores: (vault: string) => `vl3:raid:scores:${vault}`,

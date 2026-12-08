@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { context, reddit, redis } from '@devvit/web/server';
-import { crewVault, crewVaults } from '../../shared/crew';
+import { crewVault, crewVaults, type CrewVault } from '../../shared/crew';
 import {
   createInitialPlayState,
   samePoint,
@@ -242,7 +242,23 @@ function leaderRow(
     isYou: viewer?.id === entry.userId,
   };
 }
-function publishedView(vault: StoredRaidVault, plays: number, clears: number) {
+function crewRecord(vault: CrewVault): StoredRaidVault {
+  return {
+    ...vault,
+    dayKey: 'crew',
+    publishedAt: dayStart('2026-12-08'),
+    isCrew: true,
+    hidden: false,
+  };
+}
+
+function publishedView(
+  vault: StoredRaidVault,
+  now: number,
+  plays: number,
+  clears: number
+) {
+  const expiresAt = vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS;
   return {
     id: vault.id,
     title: vault.title,
@@ -256,6 +272,8 @@ function publishedView(vault: StoredRaidVault, plays: number, clears: number) {
     plays,
     clears,
     isCrew: vault.isCrew,
+    archived: !vault.isCrew && now >= expiresAt,
+    hidden: vault.hidden,
   };
 }
 
@@ -623,7 +641,10 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       vault.author.id !== viewer?.id
     )
       return null;
-    if (!vault.isCrew && now > vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS)
+    if (
+      !vault.isCrew &&
+      now >= vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS
+    )
       return null;
     const statsKey = vault.isCrew
       ? k.raidCrewStats(vault.id)
@@ -670,9 +691,9 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
   async function activeRaidVaults(now: number): Promise<StoredRaidVault[]> {
     const entries = await deps.redis.zRange(
       k.raidIndex,
-      now - RACE_RULES.VAULT_LIFETIME_MS,
       now,
-      { by: 'score', limit: { offset: 0, count: 100 } }
+      now - RACE_RULES.VAULT_LIFETIME_MS + 1,
+      { by: 'score', reverse: true, limit: { offset: 0, count: 300 } }
     );
     const records = entries.length
       ? await deps.redis.mGet(entries.map((entry) => k.raidVault(entry.member)))
@@ -697,56 +718,47 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       });
       for (const entry of seen) played.add(entry.member);
     }
-    const fresh = real
-      .filter((vault) => !played.has(vault.id))
-      .sort((a, b) => b.publishedAt - a.publishedAt);
-    const old = real
-      .filter((vault) => played.has(vault.id))
-      .sort((a, b) => b.publishedAt - a.publishedAt);
-    const chosen: StoredRaidVault[] = [];
-    const difficulties: Difficulty[] = ['Medium', 'Brutal', 'Hard'];
-    for (const difficulty of difficulties) {
-      const next = fresh.find(
-        (vault) =>
-          vault.difficulty === difficulty &&
-          !chosen.some((item) => item.id === vault.id)
-      );
-      if (next) chosen.push(next);
-      if (chosen.length >= count) break;
-    }
-    for (const vault of [...fresh, ...old]) {
-      if (chosen.length >= count) break;
-      if (!chosen.some((item) => item.id === vault.id)) chosen.push(vault);
-    }
-    if (chosen.length < count) {
-      for (const vault of crewVaults()) {
-        if (chosen.length >= count) break;
-        if (chosen.some((item) => item.id === vault.id)) continue;
-        if (await deps.redis.get(k.raidHidden(vault.id))) continue;
-        const source: StoredRaidVault = {
-          id: vault.id,
-          title: vault.title,
-          layout: vault.layout,
-          author: vault.author,
-          publishedAt: dayStart('2026-12-08'),
-          dayKey: 'crew',
-          difficulty: vault.difficulty,
-          par: vault.par,
-          metrics: vault.metrics,
-          solution: vault.solution,
-          solutionRoute: vault.solutionRoute,
-          isCrew: true,
-          hidden: false,
-        };
-        chosen.push(source);
+    const cards: RaidCard[] = [];
+    const difficulties = new Set<Difficulty>();
+    async function fill(vaults: StoredRaidVault[]) {
+      const eligible = vaults.filter((vault) => !played.has(vault.id));
+      for (const spread of [true, false]) {
+        for (const vault of eligible) {
+          if (cards.length >= count) return;
+          if (
+            cards.some((card) => card.id === vault.id) ||
+            (spread && difficulties.has(vault.difficulty))
+          )
+            continue;
+          const card = await raidCard(vault, viewer, now);
+          if (card) {
+            cards.push(card);
+            difficulties.add(card.difficulty);
+          }
+        }
       }
     }
-    const cards: RaidCard[] = [];
-    for (const vault of chosen) {
-      const card = await raidCard(vault, viewer, now);
-      if (card) cards.push(card);
-    }
+    await fill(real);
+    if (cards.length < count) await fill(crewVaults().map(crewRecord));
     return cards;
+  }
+
+  async function readRaidVault(id: string): Promise<StoredRaidVault | null> {
+    if (id.startsWith('crew_')) {
+      const crew = crewVault(id);
+      return crew ? crewRecord(crew) : null;
+    }
+    return readStored<StoredRaidVault>(deps.redis, k.raidVault(id));
+  }
+
+  async function recentRaid(viewer: PublicUser | null, now: number) {
+    if (!viewer) return null;
+    const [latest] = await deps.redis.zRange(k.raidPlayed(viewer.id), 0, 0, {
+      by: 'rank',
+      reverse: true,
+    });
+    const vault = latest ? await readRaidVault(latest.member) : null;
+    return vault ? raidCard(vault, viewer, now) : null;
   }
 
   async function raidVaultById(
@@ -757,60 +769,42 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       throw new CommunityError('Invalid raid vault identifier.');
     if (await deps.redis.get(k.raidHidden(id)))
       throw new CommunityError('This vault is hidden.', 410);
-    const stored = await readStored<StoredRaidVault>(
-      deps.redis,
-      k.raidVault(id)
-    );
-    if (stored) {
-      if (stored.hidden) throw new CommunityError('This vault is hidden.', 410);
-      if (now > stored.publishedAt + RACE_RULES.VAULT_LIFETIME_MS)
-        throw new CommunityError('This raid vault has been archived.', 410);
-      return stored;
-    }
-    const crew = crewVault(id);
-    if (crew)
-      return {
-        id: crew.id,
-        title: crew.title,
-        layout: crew.layout,
-        author: crew.author,
-        publishedAt: dayStart('2026-12-08'),
-        dayKey: 'crew',
-        difficulty: crew.difficulty,
-        par: crew.par,
-        metrics: crew.metrics,
-        solution: crew.solution,
-        solutionRoute: crew.solutionRoute,
-        isCrew: true,
-        hidden: false,
-      };
-    throw new CommunityError('This raid vault was not found.', 404);
+    const vault = await readRaidVault(id);
+    if (!vault) throw new CommunityError('This raid vault was not found.', 404);
+    if (vault.hidden) throw new CommunityError('This vault is hidden.', 410);
+    if (
+      !vault.isCrew &&
+      now >= vault.publishedAt + RACE_RULES.VAULT_LIFETIME_MS
+    )
+      throw new CommunityError('This raid vault has been archived.', 410);
+    return vault;
   }
 
   async function vaultOfTheDay(now: number) {
-    const real = (await activeRaidVaults(now)).filter(
-      (vault) => !vault.hidden && vault.publishedAt >= now - 86400000
+    const key = k.crownScores(utcDay(now));
+    const leaders = await deps.redis.zRange(
+      key,
+      Number.MAX_SAFE_INTEGER,
+      RACE_RULES.MIN_PLAYS_FOR_CROWN,
+      { by: 'score', reverse: true }
     );
-    let best: { vault: StoredRaidVault; plays: number } | null = null;
-    for (const vault of real) {
-      const stats = await deps.redis.hGetAll(k.raidStats(vault.id));
-      const plays = Math.max(0, Number(stats.plays) || 0);
-      if (plays < RACE_RULES.MIN_PLAYS_FOR_CROWN) continue;
-      if (!best || plays > best.plays) best = { vault, plays };
+    for (const { member, score } of leaders) {
+      const vault = await readRaidVault(member);
+      if (vault && !vault.hidden)
+        return {
+          title: vault.title,
+          author: vault.author.username,
+          plays: score,
+        };
     }
-    return best
-      ? {
-          title: best.vault.title,
-          author: best.vault.author.username,
-          plays: best.plays,
-        }
-      : null;
+    return null;
   }
 
   async function builderFor(
     viewer: PublicUser | null,
     day: string,
-    profile: StoredProfile
+    profile: StoredProfile,
+    now: number
   ): Promise<BuilderView> {
     if (!viewer)
       return {
@@ -818,23 +812,31 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
         canPublishToday: false,
         draft: null,
         published: null,
+        earlierVaults: [],
       };
-    const publishedId = await deps.redis.get(k.dayBuilt(day, viewer.id));
-    let published = null;
-    if (publishedId) {
-      const vault = await readStored<StoredRaidVault>(
-        deps.redis,
-        k.raidVault(publishedId)
+    const [publishedId, prior] = await Promise.all([
+      readStored<string>(deps.redis, k.dayBuilt(day, viewer.id)),
+      deps.redis.zRange(k.ownerVaults(viewer.id), 0, 9, {
+        by: 'rank',
+        reverse: true,
+      }),
+    ]);
+    const playerVault = async (id: string) => {
+      const vault = await readRaidVault(id);
+      if (!vault) return null;
+      const stats = await deps.redis.hGetAll(k.raidStats(id));
+      return publishedView(
+        vault,
+        now,
+        Number(stats.plays ?? 0),
+        Number(stats.clears ?? 0)
       );
-      if (vault) {
-        const stats = await deps.redis.hGetAll(k.raidStats(vault.id));
-        published = publishedView(
-          vault,
-          Math.max(0, Number(stats.plays) || 0),
-          Math.max(0, Number(stats.clears) || 0)
-        );
-      }
-    }
+    };
+    const earlier = await Promise.all(
+      prior
+        .filter(({ member }) => member !== publishedId)
+        .map(({ member }) => playerVault(member))
+    );
     const draft = await readStored<{
       title: string;
       layout: VaultLayout;
@@ -843,7 +845,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     const unlocked = profile.trainingDone || profile.clearedDays > 0;
     return {
       unlocked,
-      canPublishToday: unlocked && !published,
+      canPublishToday: unlocked && !publishedId,
       draft: draft
         ? {
             title: draft.title,
@@ -851,7 +853,8 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
             updatedAt: draft.updatedAt,
           }
         : null,
-      published,
+      published: publishedId ? await playerVault(publishedId) : null,
+      earlierVaults: earlier.filter((vault) => vault !== null),
     };
   }
 
@@ -873,14 +876,18 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     }
     const profile = viewer ? await profileOf(viewer) : emptyProfile();
     const leaderboard = await leaderboardFor(day, viewer);
-    const cards = await raidCards(viewer, now, 3);
-    const crown = await vaultOfTheDay(now);
+    const [cards, crown, recent, builder, postId] = await Promise.all([
+      raidCards(viewer, now, 3),
+      vaultOfTheDay(now),
+      recentRaid(viewer, now),
+      builderFor(viewer, day, profile, now),
+      deps.redis.get(postKeys.daily(day)),
+    ]);
     const payoff = crown
       ? `Vault of the Day: ${crown.title} by ${crown.author}`
       : leaderboard.crowdVisible
         ? `${leaderboard.clears} cracked · ${leaderboard.plays} racers today`
         : `Standings open after ${RACE_RULES.MIN_LEADERBOARD_PLAYS} racers. Your run counts from the first attempt.`;
-    const postId = await deps.redis.get(postKeys.daily(day));
     return {
       type: 'vaultline-init',
       serverNow: now,
@@ -889,10 +896,11 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       user: viewer,
       entry: entry ? entryView(entry, open) : null,
       leaderboard,
-      builder: await builderFor(viewer, day, profile),
+      builder,
       trainingDone: profile.trainingDone,
       profile: profileView(profile),
       raids: cards,
+      recentRaid: recent,
       vaultOfTheDay: crown,
       payoff,
       discussionUrl: isT3(postId)
@@ -927,6 +935,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       serverNow: now,
       vaults: await raidCards(viewer, now, 3),
       vaultOfTheDay: await vaultOfTheDay(now),
+      recentRaid: await recentRaid(viewer, now),
     };
     return c.json(response);
   });
@@ -1038,7 +1047,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     if (typeof vaultId !== 'string')
       throw new CommunityError('Choose a vault to raid.');
     const raid = await raidVaultById(vaultId, now);
-    if (raid.author.id === viewer.id && !raid.isCrew)
+    if (raid.author.id === viewer.id)
       throw new CommunityError('You cannot raid your own vault.', 403);
     const pointerKey = k.raidOpen(vaultId, viewer.id);
     const statsKey = raid.isCrew
@@ -1081,6 +1090,12 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
             [k.raidPlayed(viewer.id), raid.id, now],
             ...expiryIndex(created),
           ],
+          scores:
+            seen === null &&
+            !raid.isCrew &&
+            raid.dayKey === utcDay(created.startedAt)
+              ? [[k.crownScores(raid.dayKey), raid.id, 1]]
+              : [],
         };
       }
     );
@@ -1211,6 +1226,8 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     const rank =
       result === 'cleared' && entry ? (leaderboard.you?.rank ?? null) : null;
     const elapsed = elapsedOf(attempt);
+    const raid =
+      attempt.mode === 'raid' ? await readRaidVault(attempt.vaultId) : null;
     const shareLine =
       attempt.mode === 'training'
         ? ''
@@ -1246,6 +1263,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       rank,
       shareLine,
       message,
+      raid: raid ? await raidCard(raid, viewer, deps.now()) : null,
     });
   });
 
@@ -1338,15 +1356,16 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       throw new CommunityError(
         parsed.ok ? 'Choose a preset vault title.' : parsed.message
       );
-    const published = await deps.redis.get(k.dayBuilt(day, viewer.id));
-    if (published)
-      throw new CommunityError(
-        'Your vault is already published for today.',
-        409
-      );
-    const key = k.draft(day, viewer.id);
     const draft = { title, layout: parsed.layout, updatedAt: deps.now() };
-    await deps.redis.set(key, JSON.stringify(draft));
+    const builtKey = k.dayBuilt(day, viewer.id);
+    await atomic(deps.redis, [builtKey], async () => {
+      if (await deps.redis.get(builtKey))
+        throw new CommunityError(
+          'Your vault is already published for today.',
+          409
+        );
+      return { result: null, writes: [[k.draft(day, viewer.id), draft]] };
+    });
     return c.json({ ok: true, draft, message: 'Draft saved privately.' });
   });
 
@@ -1356,6 +1375,11 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     await limit(viewer.id, 'publish', 20);
     const raw = await body(c);
     const day = utcDay(deps.now());
+    if (raw.dayKey !== undefined && raw.dayKey !== day)
+      throw new CommunityError(
+        'The UTC day changed. Open today’s builder to publish.',
+        409
+      );
     const profile = await profileOf(viewer);
     if (!profile.trainingDone && profile.clearedDays === 0)
       throw new CommunityError(
@@ -1404,7 +1428,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
           throw new CommunityError('You already published a vault today.', 409);
         if (await deps.redis.get(hashKey))
           throw new CommunityError(
-            'That vault shape was already published today. Rotate or change it.',
+            'That vault shape was already published today. Change the layout and prove a new route.',
             409
           );
         const profile =
@@ -1425,12 +1449,15 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
               },
             ],
           ],
-          indexes: [[k.raidIndex, id, vault.publishedAt]],
+          indexes: [
+            [k.raidIndex, id, vault.publishedAt],
+            [k.ownerVaults(viewer.id), id, vault.publishedAt],
+          ],
         };
       }
     );
     const response: PublishVaultResponse = {
-      vault: publishedView(vault, 0, 0),
+      vault: publishedView(vault, vault.publishedAt, 0, 0),
       message: 'Vault published for 72 hours of raids.',
       metrics: {
         par: vault.par,
@@ -1453,30 +1480,9 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       throw new CommunityError('Choose a report reason.');
     const reason = raw.reason;
     const id = c.req.param('id');
-    const stored = await readStored<StoredRaidVault>(
-      deps.redis,
-      k.raidVault(id)
-    );
-    const crew = stored ? null : crewVault(id);
-    const vault: StoredRaidVault | null =
-      stored ??
-      (crew
-        ? {
-            id: crew.id,
-            title: crew.title,
-            layout: crew.layout,
-            author: crew.author,
-            publishedAt: dayStart('2026-12-08'),
-            dayKey: 'crew',
-            difficulty: crew.difficulty,
-            par: crew.par,
-            metrics: crew.metrics,
-            solution: crew.solution,
-            solutionRoute: crew.solutionRoute,
-            isCrew: true,
-            hidden: false,
-          }
-        : null);
+    if (!/^[a-zA-Z0-9_-]{3,80}$/.test(id))
+      throw new CommunityError('Invalid raid vault identifier.');
+    const vault = await readRaidVault(id);
     if (!vault) throw new CommunityError('This raid vault was not found.', 404);
     if (vault.author.id === viewer.id)
       throw new CommunityError('You cannot report your own vault.', 403);
@@ -1503,8 +1509,8 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
         const writes: Array<[string, unknown]> = [];
         if (hidden) {
           writes.push([hiddenKey, { at: deps.now(), reports: count }]);
-          if (stored)
-            writes.push([k.raidVault(id), { ...stored, hidden: true }]);
+          if (!vault.isCrew)
+            writes.push([k.raidVault(id), { ...vault, hidden: true }]);
         }
         return {
           result: { hidden, count },

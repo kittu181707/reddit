@@ -92,6 +92,8 @@ export type PublishedVaultView = {
   plays: number;
   clears: number;
   isCrew: boolean;
+  archived: boolean;
+  hidden: boolean;
 };
 
 export type BuilderView = {
@@ -99,6 +101,7 @@ export type BuilderView = {
   canPublishToday: boolean;
   draft: BuilderDraft | null;
   published: PublishedVaultView | null;
+  earlierVaults: PublishedVaultView[];
 };
 
 export type RaidTopRow = {
@@ -145,6 +148,7 @@ export type InitResponse = {
   trainingDone: boolean;
   profile: ProfileView;
   raids: RaidCard[];
+  recentRaid: RaidCard | null;
   vaultOfTheDay: VaultOfDay | null;
   payoff: string;
   discussionUrl: string | null;
@@ -173,6 +177,7 @@ export type FinishAttemptResponse = {
   rank: number | null;
   shareLine: string;
   message: string;
+  raid: RaidCard | null;
 };
 
 export type HintResponse = {
@@ -197,6 +202,7 @@ export type RaidsResponse = {
   serverNow: number;
   vaults: RaidCard[];
   vaultOfTheDay: VaultOfDay | null;
+  recentRaid: RaidCard | null;
 };
 
 export type ReportVaultResponse = {

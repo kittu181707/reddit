@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { crewVault } from '../shared/crew';
+import { crewVault, crewVaults } from '../shared/crew';
 import {
   emptyLayout,
   isRecord,
+  parseLayout,
   PRESET_VAULT_TITLES,
   type VaultLayout,
+  validateSolution,
 } from '../shared/layout';
-import { raceRankKey, trainingVault } from '../shared/race';
+import {
+  RACE_RULES,
+  raceRankKey,
+  trainingVault,
+  validateVaultForPublish,
+} from '../shared/race';
 import { vaultForDay } from '../shared/schedule';
 import { storeKeys } from './communityStore';
 import { postKeys } from './core/post';
@@ -297,6 +304,7 @@ void test('Crew raids start with no stats, record a real clear and can be report
   const queue = (await harness.call('GET', '/api/raids')).body.vaults;
   assert.ok(Array.isArray(queue));
   assert.equal(queue.length, 3);
+  assert.equal(new Set(queue.map((item) => record(item).difficulty)).size, 3);
   const first = record(queue[0]);
   assert.equal(first.isCrew, true);
   assert.equal(first.plays, 0);
@@ -339,6 +347,123 @@ void test('Crew raids start with no stats, record a real clear and can be report
     410
   );
   assert.equal(await harness.memory.redis.zCard(storeKeys.modlog), 3);
+});
+
+void test('all ten Crew blueprints pass the player builder limits and replay their recorded escapes', () => {
+  const vaults = crewVaults();
+  assert.equal(vaults.length, 10);
+  assert.equal(new Set(vaults.map((vault) => vault.hash)).size, 10);
+  for (const vault of vaults) {
+    const parsed = parseLayout(vault.layout);
+    assert.equal(parsed.ok, true, vault.id);
+    assert.ok(parsed.ok);
+    const verified = validateVaultForPublish(parsed.layout);
+    assert.equal(verified.ok, true, vault.id);
+    assert.equal(verified.metrics.par, vault.par);
+    assert.equal(verified.metrics.difficulty, vault.difficulty);
+    assert.equal(
+      validateSolution(parsed.layout, vault.solution).ok,
+      true,
+      vault.id
+    );
+  }
+});
+
+void test('raid queue favors unseen player vaults; unique players earn a crown and results archive at 72h', async () => {
+  const owner = createHarness();
+  await unlockBuilder(owner.memory.redis, user(1));
+  const stamp = owner.now();
+  const saved = await owner.call('POST', '/api/draft', {
+    title: PUBLISH.title,
+    layout: PLAYER_LAYOUT,
+    dayKey: DAY,
+  });
+  assert.equal(saved.status, 200);
+  const drafts = record((await owner.call('GET', '/api/init')).body.builder);
+  assert.deepEqual(record(drafts.draft).layout, PLAYER_LAYOUT);
+  const [created, concurrent] = await Promise.all([
+    owner.call('POST', '/api/vaults', PUBLISH),
+    owner.call('POST', '/api/vaults', PUBLISH),
+  ]);
+  assert.deepEqual([created.status, concurrent.status].sort(), [201, 409]);
+  const vault = record(
+    (created.status === 201 ? created : concurrent).body.vault
+  );
+  const id = vault.id;
+  assert.equal(typeof id, 'string');
+  assert.ok(typeof id === 'string');
+  assert.equal(vault.expiresAt, stamp + RACE_RULES.VAULT_LIFETIME_MS);
+  assert.equal(vault.plays, 0);
+  assert.ok(!('solution' in vault));
+  const ownerQueue = (await owner.call('GET', '/api/raids')).body.vaults;
+  assert.ok(
+    Array.isArray(ownerQueue) &&
+      ownerQueue.every((item) => record(item).id !== id)
+  );
+  assert.equal(
+    (
+      await owner.call('POST', '/api/begin-attempt', {
+        mode: 'raid',
+        vaultId: id,
+      })
+    ).status,
+    403
+  );
+  assert.equal(
+    record((await owner.call('GET', '/api/profile')).body.profile).xp,
+    50
+  );
+
+  for (let i = 2; i <= 6; i++) {
+    const raider = createHarness(owner.memory);
+    raider.as(user(i));
+    const before = await raider.call('GET', '/api/raids');
+    assert.equal(before.body.vaultOfTheDay, null);
+    assert.ok(Array.isArray(before.body.vaults));
+    assert.equal(record(before.body.vaults[0]).id, id);
+    const attempt = await start(raider, 'raid', id);
+    assert.equal(await start(raider, 'raid', id), attempt);
+    raider.advance(i * 1_000);
+    await playRoute(raider, attempt, PROOF);
+    const result = await finish(raider, attempt);
+    assert.equal(result.body.result, 'cleared');
+    assert.equal(record(result.body.raid).plays, i - 1);
+    const after = await raider.call('GET', '/api/raids');
+    assert.ok(
+      Array.isArray(after.body.vaults) &&
+        after.body.vaults.every((item) => record(item).id !== id)
+    );
+    assert.equal(record(after.body.recentRaid).id, id);
+    if (i === 6) {
+      assert.equal(record(after.body.vaultOfTheDay).plays, 5);
+      assert.deepEqual(record(after.body.recentRaid).top3, [
+        { rank: 1, username: 'thief2', timeMs: 2_000 },
+        { rank: 2, username: 'thief3', timeMs: 3_000 },
+        { rank: 3, username: 'thief4', timeMs: 4_000 },
+      ]);
+    }
+  }
+  assert.equal(
+    record((await owner.call('GET', '/api/profile')).body.profile).xp,
+    50
+  );
+  owner.advance(RACE_RULES.VAULT_LIFETIME_MS);
+  const archived = record(
+    (await owner.call('GET', '/api/init')).body.builder
+  ).earlierVaults;
+  assert.ok(Array.isArray(archived));
+  assert.equal(record(archived[0]).id, id);
+  assert.equal(record(archived[0]).archived, true);
+  owner.as(user(7));
+  assert.equal(
+    (
+      await owner.call('POST', '/api/begin-attempt', {
+        mode: 'raid',
+        vaultId: id,
+      })
+    ).status,
+    410
+  );
 });
 
 void test('concurrent finishers open standings at five plays and receive a true rank outside the top ten', async () => {

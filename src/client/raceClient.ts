@@ -71,8 +71,18 @@ export const raceApi = {
       title,
       layout,
     }),
-  publish: (title: string, layout: VaultLayout, solution: Point[]) =>
-    request<PublishVaultResponse>('/vaults', { title, layout, solution }),
+  publish: (
+    dayKey: string,
+    title: string,
+    layout: VaultLayout,
+    solution: Point[]
+  ) =>
+    request<PublishVaultResponse>('/vaults', {
+      dayKey,
+      title,
+      layout,
+      solution,
+    }),
   raids: () => request<{ serverNow: number; vaults: RaidCard[] }>('/raids'),
   report: (id: string, reason: 'unsafe' | 'unfair' | 'broken') =>
     request<ReportVaultResponse>(`/raids/${encodeURIComponent(id)}/report`, {

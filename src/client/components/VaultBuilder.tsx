@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   asFloor,
   emptyLayout,
@@ -13,6 +13,7 @@ import {
   stepFloor,
   type PlayState,
 } from '../../shared/engine';
+import { validateVaultForPublish } from '../../shared/race';
 import type { BuilderDraft } from '../../shared/raceApi';
 import type { Direction, GuardFrame, Point } from '../../shared/types';
 import { sound } from '../audio';
@@ -54,6 +55,30 @@ const toolbar: Array<[Brush, string]> = [
   ['erase', 'Erase'],
 ];
 
+const templates = ['Switchback', 'Gallery'];
+function templateLayout(name: string): VaultLayout {
+  const layout = emptyLayout();
+  if (name === 'Switchback' || name === 'Gallery') {
+    const gallery = name === 'Gallery';
+    const masks = gallery
+      ? ['#######.', '.##.####', '.######.']
+      : ['###.###.', '.#######', '.######.'];
+    return {
+      ...layout,
+      start: { x: 1, y: 0 },
+      loot: { x: 1, y: 2 },
+      exit: { x: 6, y: 4 },
+      walls: masks.flatMap((row, i) =>
+        [...row].flatMap((tile, x) =>
+          tile === '#' ? [{ x, y: 1 + i * 2 }] : []
+        )
+      ),
+      lasers: [{ x: 4, y: 2, period: 3, onSteps: [1] }],
+    };
+  }
+  return layout;
+}
+
 export const VaultBuilder = ({
   draft,
   caseLabel,
@@ -66,6 +91,7 @@ export const VaultBuilder = ({
   );
   const [title, setTitle] = useState(draft?.title ?? PRESET_VAULT_TITLES[0]);
   const [history, setHistory] = useState<VaultLayout[]>([]);
+  const [redoHistory, setRedoHistory] = useState<VaultLayout[]>([]);
   const [brush, setBrush] = useState<Brush>('wall');
   const [selected, setSelected] = useState<Point | null>(null);
   const [ventStart, setVentStart] = useState<Point | null>(null);
@@ -79,14 +105,32 @@ export const VaultBuilder = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const moveFrom = useRef<Point | null>(null);
   const floor = asFloor(layout, title);
-  const parsed = parseLayout(layout);
-  const commit = (next: VaultLayout) => {
+  const validation = useMemo(() => {
+    const parsed = parseLayout(layout);
+    return {
+      parsed,
+      verified: parsed.ok ? validateVaultForPublish(parsed.layout) : null,
+    };
+  }, [layout]);
+  const { parsed, verified } = validation;
+
+  const editLayout = (next: VaultLayout) => {
     setHistory((prev) => [...prev.slice(-29), layout]);
+    setRedoHistory([]);
     setLayout(next);
     setProof(null);
-    setTestState(null);
+    setConfirmReset(false);
+  };
+  const clearSelection = () => {
+    setVentStart(null);
     setSelected(null);
     setPatrol(null);
+    moveFrom.current = null;
+  };
+  const commit = (next: VaultLayout) => {
+    editLayout(next);
+    setTestState(null);
+    clearSelection();
     setMessage('Layout changed. Prove the new escape before publishing.');
   };
   const free = (p: Point, ignore?: Point) => {
@@ -154,6 +198,7 @@ export const VaultBuilder = ({
   }, [testState, act]);
 
   const tap = (p: Point) => {
+    if (busy) return;
     if (testState) {
       act(p);
       return;
@@ -174,14 +219,12 @@ export const VaultBuilder = ({
         return;
       }
       const frames = [...guard.frames, { ...p, dir: last.dir }];
-      setHistory((prev) => [...prev.slice(-29), layout]);
-      setLayout({
+      editLayout({
         ...layout,
         guards: layout.guards.map((g, i) =>
           i === patrol ? { ...g, frames } : g
         ),
       });
-      setProof(null);
       return;
     }
     if (brush === 'select') {
@@ -296,7 +339,7 @@ export const VaultBuilder = ({
         guards: [
           ...layout.guards,
           {
-            id: `guard_${Date.now()}`,
+            id: `guard_${layout.guards.length + 1}`,
             range: 2,
             frames: directions.map((dir) => ({ ...p, dir })),
           },
@@ -307,7 +350,7 @@ export const VaultBuilder = ({
       setMessage(check.message);
       return;
     }
-    commit(next);
+    commit(check.layout);
   };
   const laserIndex = selected
     ? layout.lasers.findIndex((l) => samePoint(l, selected))
@@ -354,7 +397,7 @@ export const VaultBuilder = ({
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="px-label text-[9px] text-[#d4a843]">
+          <p className="px-label text-xs text-[#d4a843]">
             Vault architect · {caseLabel}
           </p>
           <h1 className="text-xl">Create your vault</h1>
@@ -380,33 +423,51 @@ export const VaultBuilder = ({
           type="button"
           disabled={busy || !parsed.ok}
           onClick={() => void saving()}
-          className="px-btn px-2 text-[8px]"
+          className="px-btn px-2 text-xs"
         >
           Save draft
         </button>
       </div>
       {!testState && (
         <>
-          <div className="grid grid-cols-5 gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            Template
+            <select
+              className="px-inset min-h-10 flex-1 px-2"
+              value=""
+              disabled={busy}
+              onChange={(event) => {
+                if (!event.target.value) return;
+                commit(templateLayout(event.target.value));
+                setMessage(
+                  'Template loaded. Edit it or prove an escape. Undo restores your layout.'
+                );
+              }}
+            >
+              <option value="">Choose a starting layout</option>
+              {templates.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-4 gap-1 sm:grid-cols-5">
             {toolbar.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={brush === id}
-                className={`px-btn min-h-[38px] text-[8px] ${brush === id ? 'px-btn--gold' : ''}`}
+                disabled={busy}
+                className={`px-btn min-h-10 px-1 text-xs ${brush === id ? 'px-btn--gold' : ''}`}
                 onClick={() => {
                   setBrush(id);
-                  setVentStart(null);
-                  setPatrol(null);
-                  setSelected(null);
-                  moveFrom.current = null;
+                  clearSelection();
                 }}
               >
                 {label}
               </button>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-1 text-[11px] text-[#a8b8cc]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#a8b8cc]">
             <span>Walls {layout.walls.length}/20</span>
             <span>Vents {layout.vents.length}/3</span>
             <span>Guards {layout.guards.length}/4</span>
@@ -431,6 +492,7 @@ export const VaultBuilder = ({
         caughtBy={testState?.caughtBy}
         showGhost={false}
         editorMode={!testState}
+        interactive={!busy}
         selectedSlot={selected ?? ventStart}
         highlightSlots={
           selected ? [selected] : ventStart ? [ventStart] : undefined
@@ -445,7 +507,7 @@ export const VaultBuilder = ({
             </span>
             <button
               type="button"
-              className="px-btn px-2 py-2 text-[9px]"
+              className="px-btn px-2 py-2 text-xs"
               onClick={() => {
                 moveFrom.current = selected;
                 setMessage(
@@ -481,7 +543,7 @@ export const VaultBuilder = ({
                       <button
                         key={beat}
                         type="button"
-                        className={`px-btn px-2 py-2 text-[9px] ${laser.onSteps.includes(beat) ? 'px-btn--gold' : ''}`}
+                        className={`px-btn px-2 py-2 text-xs ${laser.onSteps.includes(beat) ? 'px-btn--gold' : ''}`}
                         onClick={() => {
                           const steps = laser.onSteps.includes(beat)
                             ? laser.onSteps.filter((n) => n !== beat)
@@ -522,7 +584,7 @@ export const VaultBuilder = ({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      className="px-btn px-2 py-2 text-[8px]"
+                      className="px-btn px-2 py-2 text-xs"
                       onClick={() => {
                         updateGuard([guard.frames[0]!], guard.range);
                         setPatrol(guardIndex);
@@ -535,7 +597,7 @@ export const VaultBuilder = ({
                     </button>
                     <button
                       type="button"
-                      className="px-btn px-2 py-2 text-[8px]"
+                      className="px-btn px-2 py-2 text-xs"
                       onClick={() =>
                         updateGuard(
                           directions.map((dir) => ({
@@ -551,7 +613,7 @@ export const VaultBuilder = ({
                   </div>
                   <div className="grid grid-cols-4 gap-1">
                     {guard.frames.map((frame, i) => (
-                      <label key={i} className="text-[11px]">
+                      <label key={i} className="text-xs">
                         {i + 1}: {frame.x + 1},{frame.y + 1}
                         <select
                           aria-label={`Patrol frame ${i + 1} direction`}
@@ -580,7 +642,7 @@ export const VaultBuilder = ({
                   {patrol !== null && (
                     <button
                       type="button"
-                      className="px-btn py-2 text-[9px]"
+                      className="px-btn py-2 text-xs"
                       onClick={() => {
                         setPatrol(null);
                         setMessage(
@@ -598,21 +660,25 @@ export const VaultBuilder = ({
             })()}
         </div>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {!testState ? (
           <>
             <button
               type="button"
               disabled={!history.length || busy}
-              className="px-btn flex-1 py-2 text-[9px]"
+              className="px-btn flex-1 px-2 py-2 text-xs"
               onClick={() => {
                 const previous = history[history.length - 1];
                 if (previous) {
                   setLayout(previous);
+                  setRedoHistory([...redoHistory, layout]);
                   setHistory(history.slice(0, -1));
                   setProof(null);
-                  setSelected(null);
-                  setPatrol(null);
+                  setConfirmReset(false);
+                  clearSelection();
+                  setMessage(
+                    'Edit undone. Prove the escape again before publishing.'
+                  );
                 }
               }}
             >
@@ -620,7 +686,21 @@ export const VaultBuilder = ({
             </button>
             <button
               type="button"
-              className="px-btn flex-1 py-2 text-[9px]"
+              disabled={!redoHistory.length || busy}
+              className="px-btn flex-1 px-2 py-2 text-xs"
+              onClick={() => {
+                const next = redoHistory.at(-1);
+                if (!next) return;
+                commit(next);
+                setRedoHistory(redoHistory.slice(0, -1));
+              }}
+            >
+              Redo
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="px-btn flex-1 px-2 py-2 text-xs"
               onClick={() => {
                 if (confirmReset) {
                   commit(emptyLayout());
@@ -628,18 +708,18 @@ export const VaultBuilder = ({
                 } else {
                   setConfirmReset(true);
                   setMessage(
-                    'Tap Reset again to clear your layout. Undo can restore it.'
+                    'Tap Clear again to remove walls and hazards. Undo can restore them.'
                   );
                 }
               }}
             >
-              Reset{confirmReset ? ' again' : ''}
+              Clear{confirmReset ? ' again' : ''}
             </button>
           </>
         ) : (
           <button
             type="button"
-            className="px-btn flex-1 py-2 text-[9px]"
+            className="px-btn flex-1 px-2 py-2 text-xs"
             onClick={() => setTestState(null)}
           >
             Edit layout
@@ -648,7 +728,7 @@ export const VaultBuilder = ({
         <button
           type="button"
           disabled={!parsed.ok || busy || patrol !== null || !!ventStart}
-          className="px-btn px-btn--teal flex-1 py-2 text-[9px]"
+          className="px-btn px-btn--teal min-w-28 flex-1 px-2 py-2 text-xs"
           onClick={() => {
             setTestState(createInitialPlayState(floor));
             setMessage(
@@ -664,17 +744,26 @@ export const VaultBuilder = ({
         </button>
       </div>
       {!parsed.ok && <p className="text-sm text-[#fb997f]">{parsed.message}</p>}
+      {verified && (
+        <p
+          className={`text-sm ${verified.ok ? 'text-[#99f6e4]' : 'text-[#fb997f]'}`}
+        >
+          {verified.ok
+            ? `${verified.metrics.difficulty} · PAR ${verified.metrics.par} · Ready for an escape proof`
+            : verified.message}
+        </p>
+      )}
       <button
         type="button"
         disabled={
           !canPublish ||
           !proof ||
-          !parsed.ok ||
+          !verified?.ok ||
           busy ||
           !!ventStart ||
           patrol !== null
         }
-        className="px-btn px-btn--gold min-h-[46px] text-[10px]"
+        className="px-btn px-btn--gold min-h-[46px] text-xs"
         onClick={async () => {
           if (!proof) return;
           setBusy(true);
@@ -695,7 +784,7 @@ export const VaultBuilder = ({
         {!canPublish
           ? 'Sign in to Reddit to publish, or return tomorrow if you already published.'
           : proof
-            ? 'Publishing freezes this layout. Solution reveals at 00:00 UTC.'
+            ? 'Publishing freezes the layout for 72 hours of raids. Your solution stays private.'
             : 'A manual escape is required. Editing invalidates the recorded proof.'}
       </p>
     </section>
