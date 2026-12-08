@@ -233,18 +233,7 @@ export function asFloor(
   layout: VaultLayout,
   title = 'Daily vault'
 ): FloorConfig {
-  return {
-    ...layout,
-    floorIndex: 1,
-    motifId: 'vault',
-    title,
-    hint: 'Collect the diamond, then reach the exit.',
-    par: 30,
-    minMovesWithBonus: null,
-    distinctRoutes: 0,
-    plantSlots: [],
-    houseGhost: [],
-  };
+  return { ...layout, title };
 }
 export function validateSolution(
   layout: VaultLayout,

@@ -8,7 +8,12 @@ import {
   validateSolution,
   type VaultLayout,
 } from '../shared/layout';
-import { layoutHash, trainingVault } from '../shared/race';
+import {
+  layoutHash,
+  trainingVault,
+  validateVaultForPublish,
+} from '../shared/race';
+import { computeHazardPeriod } from '../shared/solver';
 
 function tinyLayout(): VaultLayout {
   return {
@@ -156,4 +161,36 @@ void test('vent travel moves the thief to the paired grate', () => {
   assert.equal(result.event, 'vent');
   assert.deepEqual(result.nextState.pos, { x: 6, y: 6 });
   assert.equal(result.nextState.hasLoot, false);
+});
+
+void test('solver rejects an open board with too many routes near PAR', () => {
+  const bounds = validateVaultForPublish(emptyLayout());
+  assert.equal(bounds.ok, false);
+  assert.equal(bounds.metrics.par, 14);
+  assert.ok(
+    bounds.metrics.optimalSolutions > 3 ||
+      bounds.metrics.nearOptimalSolutions > 12
+  );
+  assert.match(bounds.message, /too many/i);
+});
+
+void test('the solver keeps the full combined hazard cycle', () => {
+  const layout = emptyLayout();
+  layout.guards = [
+    {
+      id: 'seven',
+      range: 1,
+      frames: Array.from({ length: 7 }, () => ({ x: 2, y: 1, dir: 'N' })),
+    },
+    {
+      id: 'eight',
+      range: 1,
+      frames: Array.from({ length: 8 }, () => ({ x: 3, y: 1, dir: 'N' })),
+    },
+  ];
+  layout.lasers = [
+    { x: 4, y: 1, period: 5, onSteps: [0] },
+    { x: 5, y: 1, period: 6, onSteps: [1] },
+  ];
+  assert.equal(computeHazardPeriod(asFloor(layout)), 840);
 });

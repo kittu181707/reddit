@@ -30,7 +30,7 @@ export type CrewVault = {
 
 const CREW_AUTHOR: PublicUser = {
   id: 'crew_vaultline',
-  username: 'VaultlineCrew',
+  username: 'Vaultline Crew',
 };
 
 // Each Crew blueprint includes a recorded escape. '.' in a route means wait.

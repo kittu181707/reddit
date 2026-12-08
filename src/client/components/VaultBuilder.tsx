@@ -490,7 +490,6 @@ export const VaultBuilder = ({
         hasBonus={testState?.hasBonus ?? false}
         status={testState?.status ?? 'playing'}
         caughtBy={testState?.caughtBy}
-        showGhost={false}
         editorMode={!testState}
         interactive={!busy}
         selectedSlot={selected ?? ventStart}

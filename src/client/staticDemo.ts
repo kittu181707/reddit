@@ -53,6 +53,7 @@ type DemoEntry = {
   hints: number;
   clearedAt: number | null;
   clearMoves: number | null;
+  clearAttemptId?: string;
   openAttemptId: string | null;
 };
 
@@ -123,7 +124,6 @@ class DemoError extends Error {
   }
 }
 
-let installed = false;
 let demoStore: DemoStore | null = null;
 
 function utcDay(now = Date.now()): string {
@@ -262,6 +262,7 @@ function attemptView(attempt: DemoAttempt): AttemptView {
     mode: attempt.mode,
     vaultId: attempt.vaultId,
     startedAt: attempt.startedAt,
+    finishedAt: attempt.finishedAt ?? null,
     expiresAt: attemptDeadline(attempt.mode, attempt.startedAt),
     firstStep: attempt.firstStep,
     status: attempt.status,
@@ -404,6 +405,7 @@ function initResponse(store: DemoStore): InitResponse {
       hints: entry.hints,
       clearedAt: entry.clearedAt,
       clearMoves: entry.clearMoves,
+      clearAttemptId: entry.clearAttemptId ?? null,
       openAttempt: open && !open.settled ? attemptView(open) : null,
     },
     leaderboard: leaderboard(dayKey),
@@ -614,6 +616,7 @@ function finish(store: DemoStore, id: string): FinishAttemptResponse {
       if (result === 'cleared') {
         entry.clearedAt = endedAt;
         entry.clearMoves = attempt.state.turn;
+        entry.clearAttemptId = attempt.id;
         const profile = store.profile;
         const previous = profile.lastClearDay
           ? Date.parse(`${profile.lastClearDay}T00:00:00Z`)
@@ -668,12 +671,14 @@ function finish(store: DemoStore, id: string): FinishAttemptResponse {
           hints: entry.hints,
           clearedAt: entry.clearedAt,
           clearMoves: entry.clearMoves,
+          clearAttemptId: entry.clearAttemptId ?? null,
           openAttempt: null,
         }
       : null,
     leaderboard: lb,
     rank: null,
     raid: raid ? raidCard(raid, true) : null,
+    discussionUrl: null,
     shareLine:
       result === 'cleared' && attempt.mode !== 'training'
         ? formatShareLine(
@@ -696,6 +701,15 @@ function handle(method: string, url: URL, body: unknown): ApiResult {
   const path = url.pathname;
   if (method === 'GET' && path === '/init')
     return { status: 200, body: initResponse(store) };
+  if (method === 'GET' && path === '/splash')
+    return {
+      status: 200,
+      body: {
+        serverNow: Date.now(),
+        vault: dailyView(dayKey),
+        payoff: 'Try the daily vault and its training run in this browser.',
+      },
+    };
   if (method === 'GET' && path === '/leaderboard') {
     const requested = url.searchParams.get('day') ?? dayKey;
     return {
@@ -957,14 +971,6 @@ function handle(method: string, url: URL, body: unknown): ApiResult {
   };
 }
 
-function apiRequestUrl(raw: string): URL | null {
-  const url = new URL(raw, window.location.href);
-  if (url.origin !== window.location.origin) return null;
-  const marker = url.pathname.indexOf('/api/');
-  if (marker < 0) return null;
-  return new URL(url.pathname.slice(marker + 4) + url.search, url.origin);
-}
-
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
     status,
@@ -975,65 +981,31 @@ function jsonResponse(status: number, body: unknown) {
   });
 }
 
-export function isStaticDemo(): boolean {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('demo') === '1') return true;
-  return (
-    import.meta.env.VITE_STATIC_DEMO === 'true' && window.parent === window
-  );
-}
-
-export function installStaticDemo(): void {
-  if (installed || !isStaticDemo()) return;
-  installed = true;
-  if (new URLSearchParams(window.location.search).get('reset') === '1') {
+export function requestDemo(path: string, body?: unknown): Response {
+  if (
+    !demoStore &&
+    new URLSearchParams(window.location.search).get('reset') === '1'
+  ) {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Ignore storage failures in restricted browsers.
     }
-    demoStore = null;
   }
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input, init) => {
-    const rawUrl =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    const url = apiRequestUrl(rawUrl);
-    if (!url) return nativeFetch(input, init);
-    const method = (
-      init?.method ?? (input instanceof Request ? input.method : 'GET')
-    ).toUpperCase();
-    let body: unknown;
-    const rawBody = init?.body;
-    if (typeof rawBody === 'string' && rawBody.length) {
-      try {
-        body = JSON.parse(rawBody);
-      } catch {
-        return jsonResponse(400, {
-          ok: false,
-          message: 'Invalid JSON payload.',
-        });
-      }
-    }
-    try {
-      const result = handle(method, url, body);
-      return jsonResponse(result.status, result.body);
-    } catch (error) {
-      if (error instanceof DemoError)
-        return jsonResponse(error.status, {
-          ok: false,
-          message: error.message,
-        });
-      console.error('Static demo API:', error);
-      return jsonResponse(503, {
-        ok: false,
-        message: 'The local demo could not save this action.',
-      });
-    }
-  };
+  try {
+    const result = handle(
+      body === undefined ? 'GET' : 'POST',
+      new URL(path, window.location.origin),
+      body
+    );
+    return jsonResponse(result.status, result.body);
+  } catch (error) {
+    if (error instanceof DemoError)
+      return jsonResponse(error.status, { ok: false, message: error.message });
+    console.error('Static demo API:', error);
+    return jsonResponse(503, {
+      ok: false,
+      message: 'The local demo could not save this action.',
+    });
+  }
 }

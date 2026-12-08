@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isAdjacentOrSame, isWall, samePoint } from '../shared/engine';
+import { canStep, samePoint } from '../shared/engine';
 import { asFloor } from '../shared/layout';
 import { formatRaceTime, RACE_RULES } from '../shared/race';
 import type {
@@ -27,10 +27,7 @@ import { sound, type AudioMode } from './audio';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
 import { VaultPreview } from './components/VaultPreview';
-import { installStaticDemo, isStaticDemo } from './staticDemo';
-import { raceApi } from './raceClient';
-
-installStaticDemo();
+import { isStaticDemo, raceApi } from './raceClient';
 
 type View = 'lobby' | 'play' | 'dossier' | 'builder';
 
@@ -52,7 +49,7 @@ function Section({
   return (
     <section className="px-panel flex flex-col gap-3 p-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="px-label text-[10px] text-[#e6c46e]">{title}</h2>
+        <h2 className="px-label text-xs text-[#e6c46e]">{title}</h2>
         {action}
       </div>
       {children}
@@ -82,15 +79,15 @@ function Legend() {
   return (
     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[#a8b8cc]">
       <span className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 border-2 border-[#5eead4] bg-[#0f3d44]" />
-        Vent
+        <span className="legend-grate" aria-hidden="true" />
+        Vent grate
       </span>
       <span className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 bg-[#f43f5e]" />
+        <span className="legend-laser" aria-hidden="true" />
         Laser
       </span>
       <span className="flex items-center gap-2">
-        <span className="inline-block h-3 w-3 bg-[#fbbf24]" />
+        <span className="legend-beam" aria-hidden="true" />
         Guard sight
       </span>
       <span className="flex items-center gap-2">
@@ -102,8 +99,8 @@ function Legend() {
         Exit
       </span>
       <span className="flex items-center gap-2">
-        <span className="inline-block h-1 w-3 bg-[#f8fafc]" />
-        Your route
+        <span className="legend-next" aria-hidden="true" />
+        Next laser
       </span>
     </div>
   );
@@ -128,10 +125,10 @@ function TopBar({
             : 'DAILY VAULT'}
         </p>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {init?.user && (
-          <div className="text-right font-mono text-xs leading-tight text-[#a8b8cc]">
-            <p className="text-[#f5ebd6]">{init.user.username}</p>
+          <div className="min-w-0 text-right font-mono text-xs leading-tight text-[#a8b8cc]">
+            <p className="truncate text-[#f5ebd6]">{init.user.username}</p>
             <p>
               {init.profile.streak}d streak · {init.profile.rankTitle}
             </p>
@@ -140,7 +137,7 @@ function TopBar({
         )}
         <button
           type="button"
-          className="px-btn px-2 text-xs"
+          className="px-btn min-h-10 shrink-0 px-2 text-xs"
           aria-label={`Audio: ${audio}`}
           onClick={onAudio}
         >
@@ -259,8 +256,9 @@ function RaidList({
             <div className="min-w-0">
               <p className="truncate text-sm text-[#f5ebd6]">{card.title}</p>
               <p className="font-mono text-xs text-[#92abbd]">
-                by {card.author.username}
-                {card.isCrew ? ' · Crew' : ''}
+                {card.isCrew
+                  ? 'Vaultline Crew · Crew vault'
+                  : `by ${card.author.username}`}
               </p>
             </div>
             <DifficultyChip difficulty={card.difficulty} />
@@ -326,12 +324,33 @@ function RaidTimes({ rows }: { rows: RaidTopRow[] }) {
   );
 }
 
+function RunClock({
+  attempt,
+  offset,
+  committedMs,
+}: {
+  attempt: AttemptView;
+  offset: number;
+  committedMs: number;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (attempt.finishedAt !== null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(timer);
+  }, [attempt.finishedAt]);
+  const serverNow = now + offset;
+  const end =
+    attempt.finishedAt ?? Math.min(serverNow, attempt.expiresAt ?? serverNow);
+  return formatRaceTime(committedMs + Math.max(0, end - attempt.startedAt));
+}
+
 function PlayScreen({
   mode,
   vault,
   attempt,
   entry,
-  elapsedMs,
+  offset,
   expired,
   busy,
   hint,
@@ -343,7 +362,7 @@ function PlayScreen({
   vault: DailyVaultView | RaidVaultView;
   attempt: AttemptView;
   entry: InitResponse['entry'];
-  elapsedMs: number;
+  offset: number;
   expired: boolean;
   busy: boolean;
   hint: string;
@@ -353,9 +372,8 @@ function PlayScreen({
 }) {
   const floor = asFloor(vault.layout, vault.title);
   const committed =
-    (mode === 'race' && entry ? entry.totalMs + entry.penaltyMs : 0) +
-    elapsedMs;
-  const tries = (entry?.attempts ?? 0) + 1;
+    mode === 'race' && entry ? entry.totalMs + entry.penaltyMs : 0;
+  const tries = (mode === 'race' ? (entry?.attempts ?? 0) : 0) + 1;
   const hintsLeft = Math.max(
     0,
     RACE_RULES.MAX_HINTS_PER_DAY - (entry?.hints ?? 0)
@@ -374,7 +392,15 @@ function PlayScreen({
           ←
         </button>
         <div className="min-w-0 flex-1 text-center font-mono text-lg text-[#e6c46e]">
-          {mode === 'training' ? 'PRACTICE' : formatRaceTime(committed)}
+          {mode === 'training' ? (
+            'PRACTICE'
+          ) : (
+            <RunClock
+              attempt={attempt}
+              offset={offset}
+              committedMs={committed}
+            />
+          )}
         </div>
         <div className="text-right font-mono text-xs leading-tight text-[#a8b8cc]">
           <p>
@@ -394,7 +420,11 @@ function PlayScreen({
             }
             onClick={onHint}
           >
-            Hint {hintsLeft}
+            <span>
+              Hint {hintsLeft}
+              <br />
+              +20s
+            </span>
           </button>
         )}
       </div>
@@ -422,13 +452,15 @@ function PlayScreen({
           hasBonus={attempt.state.hasBonus}
           status={attempt.state.status}
           caughtBy={attempt.state.caughtBy}
-          showGhost={false}
           interactive={!busy && !expired && attempt.status === 'active'}
           requiredStep={firstStep}
           onCellTap={onMove}
         />
       </div>
       <Legend />
+      <p className="text-center text-xs text-[#a8b8cc]">
+        Tap your tile to wait. Dashed sightlines show the next turn.
+      </p>
       {expired && (
         <button
           type="button"
@@ -447,19 +479,21 @@ function Dossier({
   mode,
   busy,
   commented,
+  feedback,
   onComment,
+  onCopy,
   onPrimary,
   onLobby,
-  discussionUrl,
 }: {
   result: FinishAttemptResponse;
   mode: AttemptMode;
   busy: boolean;
   commented: boolean;
+  feedback: string;
   onComment: () => void;
+  onCopy: () => void;
   onPrimary: () => void;
   onLobby: () => void;
-  discussionUrl: string | null;
 }) {
   const cleared = result.result === 'cleared';
   const training = mode === 'training';
@@ -468,17 +502,21 @@ function Dossier({
     : result.entry
       ? result.entry.totalMs + result.entry.penaltyMs
       : result.elapsedMs;
-  const primary = !cleared
-    ? 'Try the vault again'
-    : mode === 'raid'
+  const discussionUrl = result.discussionUrl;
+  const primary =
+    mode === 'raid' && !result.raid
       ? 'Back to the raid queue'
-      : training
-        ? 'Back to the race'
-        : 'View today’s standings';
+      : !cleared
+        ? 'Try the vault again'
+        : mode === 'raid'
+          ? 'Back to the raid queue'
+          : training
+            ? 'Back to the race'
+            : 'View today’s standings';
   return (
     <div className="community-shell flex min-h-screen flex-col justify-center gap-4 py-8">
       <section className="px-panel px-panel--gold flex flex-col items-center gap-3 p-5 text-center">
-        <p className="px-label text-[11px] tracking-[0.2em] text-[#e6c46e]">
+        <p className="px-label text-xs tracking-[0.2em] text-[#e6c46e]">
           {training && cleared
             ? 'TRAINING COMPLETE'
             : cleared
@@ -525,7 +563,21 @@ function Dossier({
               : 'Post my result to the thread'}
           </button>
         )}
-        <div className="flex w-full items-center justify-between gap-2">
+        {feedback && (
+          <p role="status" className="text-sm text-[#e6c46e]">
+            {feedback}
+          </p>
+        )}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          {cleared && !training && (
+            <button
+              type="button"
+              className="px-btn px-btn--ghost min-h-10 flex-1 px-2 text-xs"
+              onClick={onCopy}
+            >
+              Copy result
+            </button>
+          )}
           <button
             type="button"
             className="px-btn px-btn--ghost min-h-[38px] flex-1 text-xs"
@@ -558,16 +610,17 @@ export const App = () => {
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [result, setResult] = useState<FinishAttemptResponse | null>(null);
   const [hint, setHint] = useState('');
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
-  const [now, setNow] = useState(Date.now);
+  const [expiredId, setExpiredId] = useState<string | null>(null);
   const [audio, setAudio] = useState<AudioMode>(sound.mode);
   const [reporting, setReporting] = useState<string | null>(null);
   const [commented, setCommented] = useState(false);
   const moving = useRef(false);
-  const lastAlert = useRef('');
+  const showStandings = useRef(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -603,34 +656,48 @@ export const App = () => {
     };
   }, []);
 
+  const attemptId = attempt?.id;
+  const expiresAt = attempt?.expiresAt;
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (view !== 'play' || !attemptId || expiresAt == null) return;
+    const timer = window.setTimeout(
+      () => setExpiredId(attemptId),
+      Math.max(0, clockOffset(expiresAt) - offset)
+    );
+    return () => window.clearTimeout(timer);
+  }, [view, attemptId, expiresAt, offset]);
+  const expired = !!attemptId && expiredId === attemptId;
+
+  const dayKey = init?.dayKey;
+  useEffect(() => {
+    if (view !== 'lobby' || !dayKey) return;
+    const tomorrow = Date.parse(`${dayKey}T00:00:00Z`) + 86_400_000;
+    const timer = window.setTimeout(
+      () => void refresh(true),
+      Math.max(250, clockOffset(tomorrow) - offset + 250)
+    );
+    return () => window.clearTimeout(timer);
+  }, [view, dayKey, offset, refresh]);
 
   useEffect(() => {
-    if (!error) return;
-    if (lastAlert.current === error) return;
-    lastAlert.current = error;
-    showToast(error);
-  }, [error]);
+    if (view !== 'lobby' || !showStandings.current) return;
+    showStandings.current = false;
+    document.getElementById('standings')?.scrollIntoView({ block: 'start' });
+  }, [view]);
 
-  const serverNow = now + offset;
-  const expired = attempt?.expiresAt != null && serverNow >= attempt.expiresAt;
-  const elapsedMs = attempt
-    ? Math.max(
-        0,
-        Math.min(serverNow, attempt.expiresAt ?? serverNow) - attempt.startedAt
-      )
-    : 0;
+  const notify = (message: string) => {
+    setNotice(message);
+    if (!isStaticDemo()) showToast(message);
+  };
 
   const enter = async (nextMode: AttemptMode, vaultId?: string) => {
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const response =
         nextMode === 'race'
-          ? await raceApi.beginRace()
+          ? await raceApi.beginRace(dayKey)
           : nextMode === 'training'
             ? await raceApi.beginTraining()
             : await raceApi.beginRaid(vaultId ?? '');
@@ -696,8 +763,7 @@ export const App = () => {
       return;
     const floor = asFloor(vault.layout);
     if (
-      !isAdjacentOrSame(attempt.state.pos, point) ||
-      isWall(floor, point) ||
+      !canStep(floor, attempt.state.pos, point) ||
       (attempt.firstStep &&
         attempt.state.turn === 0 &&
         !samePoint(attempt.firstStep, point))
@@ -766,11 +832,22 @@ export const App = () => {
     try {
       const response = await raceApi.commentResult(attempt.id);
       setCommented(true);
-      showToast(response.message);
+      notify(response.message);
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copyResult = async () => {
+    if (!result?.shareLine) return;
+    setError('');
+    try {
+      await navigator.clipboard.writeText(result.shareLine);
+      notify('Result saved to clipboard.');
+    } catch {
+      setError('Could not copy. Select and copy the result above.');
     }
   };
 
@@ -779,7 +856,7 @@ export const App = () => {
     try {
       const response = await raceApi.report(id, reason);
       setReporting(null);
-      showToast(response.message);
+      notify(response.message);
       await refresh(true);
     } catch (e) {
       setError(errorText(e));
@@ -827,19 +904,20 @@ export const App = () => {
 
   if (view === 'play' && attempt && vault) {
     return (
-      <div className="blueprint-paper min-h-screen px-3 py-2 text-[#f5ebd6]">
+      <div className="blueprint-paper min-h-screen px-2 py-2 text-[#f5ebd6]">
         <PlayScreen
           mode={mode}
           vault={vault}
           attempt={attempt}
           entry={init.entry}
-          elapsedMs={elapsedMs}
+          offset={offset}
           expired={expired}
           busy={busy}
-          hint={hint}
+          hint={error || hint}
           onMove={(point) => void move(point)}
           onHint={() => void askHint()}
           onLeave={() => {
+            if (busy || moving.current) return;
             setBusy(true);
             void finish(attempt.id).finally(() => setBusy(false));
           }}
@@ -856,27 +934,22 @@ export const App = () => {
           mode={mode}
           busy={busy}
           commented={commented}
-          discussionUrl={init.discussionUrl}
+          feedback={error || notice}
           onComment={() => void addComment()}
+          onCopy={() => void copyResult()}
           onLobby={() => setView('lobby')}
           onPrimary={() => {
-            if (mode === 'training') {
-              if (result.result === 'cleared') {
-                setView('lobby');
-                void refresh(true);
-              } else {
-                void enter('training');
-              }
-              return;
-            }
-            if (result.result === 'cleared') {
+            if (
+              result.result === 'cleared' ||
+              (mode === 'raid' && !result.raid)
+            ) {
+              showStandings.current =
+                mode === 'race' && result.leaderboard.dayKey === init.dayKey;
               setView('lobby');
               void refresh(true);
               return;
             }
-            if (mode === 'raid' && vault && 'id' in vault)
-              void enter('raid', vault.id);
-            else void enter(mode);
+            void enter(mode, result.attempt.vaultId);
           }}
         />
       </div>
@@ -914,7 +987,7 @@ export const App = () => {
                 layout,
                 solution
               );
-              showToast(response.message);
+              notify(response.message);
               await refresh(true);
               setView('lobby');
             }}
@@ -938,11 +1011,16 @@ export const App = () => {
             {error}
           </p>
         )}
+        {notice && (
+          <p role="status" className="text-sm text-[#e6c46e]">
+            {notice}
+          </p>
+        )}
 
         <section className="px-panel px-panel--gold flex flex-col gap-3 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="px-label text-[10px] text-[#e6c46e]">
+              <p className="px-label text-xs text-[#e6c46e]">
                 TODAY’S VAULT · {init.dayKey}
               </p>
               <h1 className="text-2xl leading-tight">{init.vault.title}</h1>
@@ -974,13 +1052,25 @@ export const App = () => {
                   ? ` · rank #${init.leaderboard.you.rank}`
                   : ''}
               </p>
-              <button
-                type="button"
-                className="px-btn px-btn--teal min-h-[48px] w-full text-sm"
-                onClick={() => setView('lobby')}
-              >
-                Verified for today
-              </button>
+              {init.entry.clearAttemptId && (
+                <button
+                  type="button"
+                  className="px-btn px-btn--teal min-h-12 w-full text-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    const id = init.entry?.clearAttemptId;
+                    if (!id) return;
+                    setBusy(true);
+                    setNotice('');
+                    setError('');
+                    setMode('race');
+                    setCommented(false);
+                    void finish(id).finally(() => setBusy(false));
+                  }}
+                >
+                  View my Dossier
+                </button>
+              )}
             </>
           ) : (
             <button
@@ -1016,7 +1106,7 @@ export const App = () => {
         {init.user && !init.trainingDone && (
           <section className="px-panel px-panel--teal flex items-center justify-between gap-2 p-3">
             <div>
-              <p className="px-label text-[10px] text-[#99f6e4]">FIRST TIME?</p>
+              <p className="px-label text-xs text-[#99f6e4]">FIRST TIME?</p>
               <p className="text-sm leading-snug">
                 Practice vault. No clock, no rank, guided first step.
               </p>
@@ -1032,7 +1122,9 @@ export const App = () => {
           </section>
         )}
 
-        <Leaderboard init={init} />
+        <div id="standings">
+          <Leaderboard init={init} />
+        </div>
 
         <RaidList
           cards={init.raids}
@@ -1117,9 +1209,7 @@ export const App = () => {
 
         {init.vaultOfTheDay && (
           <section className="px-panel flex flex-col gap-1 p-3">
-            <p className="px-label text-[10px] text-[#e6c46e]">
-              VAULT OF THE DAY
-            </p>
+            <p className="px-label text-xs text-[#e6c46e]">VAULT OF THE DAY</p>
             <p className="text-sm text-[#f5ebd6]">
               {init.vaultOfTheDay.title} by {init.vaultOfTheDay.author}
             </p>
@@ -1130,7 +1220,7 @@ export const App = () => {
         )}
 
         <section className="px-panel flex flex-col gap-1 p-3">
-          <p className="px-label text-[10px] text-[#e6c46e]">YOUR RECORD</p>
+          <p className="px-label text-xs text-[#e6c46e]">YOUR RECORD</p>
           <div className="profile-counters">
             <div>
               <strong>{init.profile.streak}</strong>

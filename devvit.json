@@ -37,8 +37,16 @@
         "label": "Pin Vaultline Race Rules",
         "description": "Post and pin the rules and result format in this Vaultline thread",
         "location": "post",
+        "postFilter": "currentApp",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/pin-rules"
+      },
+      {
+        "label": "View Vaultline Raid Reports",
+        "description": "View recent Vaultline raid reports and automatic hides",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/raid-report-log"
       }
     ]
   },
@@ -53,6 +61,9 @@
   "triggers": {
     "onPostDelete": "/internal/triggers/on-post-delete",
     "onCommentDelete": "/internal/triggers/on-comment-delete"
+  },
+  "forms": {
+    "raid-report-log": "/internal/menu/raid-report-log-close"
   },
   "scripts": {
     "dev": "vite build --watch",

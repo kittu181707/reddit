@@ -1,4 +1,5 @@
 import type { VaultLayout } from '../../shared/layout';
+import { DIR_DELTA } from '../../shared/engine';
 
 export function VaultPreview({ layout }: { layout: VaultLayout }) {
   const cell = 20;
@@ -27,32 +28,41 @@ export function VaultPreview({ layout }: { layout: VaultLayout }) {
         );
       })}
       {layout.lasers.map((laser, i) => (
-        <rect
+        <path
           key={`l-${i}`}
-          x={laser.x * cell + 4}
-          y={laser.y * cell + 4}
-          width={cell - 8}
-          height={cell - 8}
-          fill="#f43f5e"
+          d={`M ${laser.x * cell + 3} ${laser.y * cell + 6} h 14 m -14 4 h 14 m -14 4 h 14`}
+          stroke="#f87171"
+          strokeWidth="2"
         />
       ))}
+      {layout.guards.map((guard) => {
+        const { x, y, dir } = guard.frames[0]!;
+        const dx = x * cell + 10;
+        const dy = y * cell + 10;
+        const delta = DIR_DELTA[dir];
+        return (
+          <g key={guard.id}>
+            <circle cx={dx} cy={dy} r="4" fill="#fbbf24" />
+            <path
+              d={`M ${dx} ${dy} l ${delta.x * 8} ${delta.y * 8}`}
+              stroke="#fbbf24"
+              strokeWidth="3"
+            />
+          </g>
+        );
+      })}
       {layout.vents.flatMap((vent, i) =>
         [vent.a, vent.b].map((p, j) => (
-          <rect
+          <path
             key={`v-${i}-${j}`}
-            x={p.x * cell + 5}
-            y={p.y * cell + 5}
-            width={cell - 10}
-            height={cell - 10}
-            fill="#2dd4bf"
+            d={`M ${p.x * cell + 4} ${p.y * cell + 6} h 12 m -12 4 h 12 m -12 4 h 12`}
+            stroke="#d6d9e6"
+            strokeWidth="2"
           />
         ))
       )}
-      <rect
-        x={layout.loot.x * cell + 6}
-        y={layout.loot.y * cell + 6}
-        width={cell - 12}
-        height={cell - 12}
+      <path
+        d={`M ${layout.loot.x * cell + 10} ${layout.loot.y * cell + 4} l 6 6 -6 6 -6 -6 z`}
         fill="#67e8f9"
       />
       <rect

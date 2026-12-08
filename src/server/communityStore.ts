@@ -3,10 +3,8 @@ import type { VaultLayout } from '../shared/layout';
 import type {
   AttemptMode,
   AttemptStatus,
-  BuilderDraft,
   ProfileView,
   PublicUser,
-  RaidTopRow,
 } from '../shared/raceApi';
 import type { Difficulty } from '../shared/race';
 import type { Point } from '../shared/types';
@@ -42,6 +40,7 @@ export type StoredRaceEntry = {
   hints: number;
   clearedAt: number | null;
   clearMoves: number | null;
+  clearAttemptId?: string;
   openAttemptId: string | null;
 };
 
@@ -65,28 +64,16 @@ export type StoredRaidVault = {
   hidden: boolean;
 };
 
-export type StoredRaidResult = {
-  userId: string;
-  username: string;
-  timeMs: number;
-  clearedAt: number;
-};
-
 export type StoredProfile = ProfileView & {
   lastClearDay: string | null;
 };
 
 export type StoredModLog = {
   at: number;
-  action: 'report' | 'hide' | 'publish';
+  action: 'report' | 'hide';
   vaultId: string;
   userId: string;
   reason: string;
-};
-
-export type StoredCrewStats = {
-  plays: number;
-  clears: number;
 };
 
 type IndexMember = { member: string; score: number };
@@ -104,7 +91,11 @@ export type StoreTransaction = {
 export type CommunityRedis = {
   get(key: string): Promise<string | null | undefined>;
   mGet(keys: string[]): Promise<(string | null)[]>;
-  set(key: string, value: string): Promise<unknown>;
+  set(
+    key: string,
+    value: string,
+    options?: { nx?: boolean; expiration?: Date }
+  ): Promise<unknown>;
   incrBy(key: string, amount: number): Promise<number>;
   expire(key: string, seconds: number): Promise<void>;
   del(...keys: string[]): Promise<unknown>;
@@ -129,9 +120,7 @@ export const storeKeys = {
   profile: (user: string) => `vl3:profile:${user}`,
   dayVault: (day: string) => `vl3:day:${day}:vault`,
   dayHash: (day: string, hash: string) => `vl3:day:${day}:hash:${hash}`,
-  dayHashes: (day: string) => `vl3:day:${day}:hashes`,
   dayEntry: (day: string, user: string) => `vl3:day:${day}:entry:${user}`,
-  dayOpen: (day: string, user: string) => `vl3:day:${day}:open:${user}`,
   dayScores: (day: string) => `vl3:day:${day}:scores`,
   dayStats: (day: string) => `vl3:day:${day}:stats`,
   dayBuilt: (day: string, user: string) => `vl3:day:${day}:built:${user}`,
@@ -248,46 +237,9 @@ export function emptyProfile(): StoredProfile {
   };
 }
 
-export function parseProfile(values: Record<string, string>): StoredProfile {
-  const profile = emptyProfile();
-  const number = (key: string) => Math.max(0, Number(values[key]) || 0);
-  profile.xp = number('xp');
-  profile.streak = number('streak');
-  profile.clearedDays = number('clearedDays');
-  profile.published = number('published');
-  profile.raidsCleared = number('raidsCleared');
-  profile.trainingDone = values.trainingDone === '1';
-  profile.lastClearDay = values.lastClearDay ?? null;
-  profile.bestMs = values.bestMs ? number('bestMs') : null;
-  const rank =
-    profile.xp >= 2500
-      ? 'Phantom'
-      : profile.xp >= 1000
-        ? 'Cat Burglar'
-        : profile.xp >= 300
-          ? 'Lockpick'
-          : 'Rookie';
-  return { ...profile, rankTitle: rank };
-}
-
-export function profileToHash(profile: StoredProfile): Record<string, string> {
-  return {
-    xp: String(profile.xp),
-    streak: String(profile.streak),
-    clearedDays: String(profile.clearedDays),
-    published: String(profile.published),
-    raidsCleared: String(profile.raidsCleared),
-    trainingDone: profile.trainingDone ? '1' : '0',
-    ...(profile.lastClearDay ? { lastClearDay: profile.lastClearDay } : {}),
-    ...(profile.bestMs !== null ? { bestMs: String(profile.bestMs) } : {}),
-  };
-}
-
 export function rankTitleForXp(xp: number): ProfileView['rankTitle'] {
   if (xp >= 2500) return 'Phantom';
   if (xp >= 1000) return 'Cat Burglar';
   if (xp >= 300) return 'Lockpick';
   return 'Rookie';
 }
-
-export type { BuilderDraft, RaidTopRow };

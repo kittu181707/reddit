@@ -49,6 +49,8 @@ import type {
   RaidCard,
   RaidsResponse,
   ReportVaultResponse,
+  SplashResponse,
+  VaultOfDay,
 } from '../../shared/raceApi';
 import { vaultForDay } from '../../shared/schedule';
 import type { Point } from '../../shared/types';
@@ -107,6 +109,7 @@ function publicAttempt(attempt: StoredAttempt): AttemptView {
     mode: attempt.mode,
     vaultId: attempt.vaultId,
     startedAt: attempt.startedAt,
+    finishedAt: attempt.finishedAt,
     expiresAt: attemptDeadline(
       attempt.mode,
       attempt.startedAt,
@@ -142,6 +145,7 @@ function entryView(entry: StoredRaceEntry, open: AttemptView | null) {
     hints: entry.hints,
     clearedAt: entry.clearedAt,
     clearMoves: entry.clearMoves,
+    clearAttemptId: entry.clearAttemptId ?? null,
     openAttempt: open,
   };
 }
@@ -210,6 +214,22 @@ function resultOf(attempt: StoredAttempt) {
   if (attempt.status === 'cleared' || attempt.status === 'caught')
     return attempt.status;
   return 'abandoned';
+}
+
+function payoffLine(
+  stats: { plays: number | null; clears: number | null },
+  crown: VaultOfDay | null
+) {
+  if (crown) return `Vault of the Day: ${crown.title} by ${crown.author}`;
+  if ((stats.plays ?? 0) >= RACE_RULES.MIN_LEADERBOARD_PLAYS)
+    return `${stats.clears} cracked · ${stats.plays} racers today`;
+  return `Standings open after ${RACE_RULES.MIN_LEADERBOARD_PLAYS} racers. Your run counts from the first attempt.`;
+}
+
+function discussionUrl(postId: string | null | undefined) {
+  return isT3(postId)
+    ? `https://www.reddit.com/comments/${postId.slice(3)}/`
+    : null;
 }
 
 function elapsedOf(attempt: StoredAttempt): number {
@@ -483,6 +503,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
           if (status === 'cleared') {
             entry.clearedAt = finishedAt;
             entry.clearMoves = state.turn;
+            entry.clearAttemptId = latest.id;
             const { score, member } = rankKey(entry);
             increments.push([k.dayStats(entry.dayKey), 'clears', 1]);
             indexes.push([k.dayScores(entry.dayKey), member, score]);
@@ -563,7 +584,7 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       );
       if (attempt && !attempt.settled) await settle(attempt, now);
       else
-        await atomic(deps.redis, [], async () => ({
+        await atomic(deps.redis, [k.attempt(member)], async () => ({
           result: null,
           removals: [[k.attemptExpiry, member]],
         }));
@@ -883,11 +904,6 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       builderFor(viewer, day, profile, now),
       deps.redis.get(postKeys.daily(day)),
     ]);
-    const payoff = crown
-      ? `Vault of the Day: ${crown.title} by ${crown.author}`
-      : leaderboard.crowdVisible
-        ? `${leaderboard.clears} cracked · ${leaderboard.plays} racers today`
-        : `Standings open after ${RACE_RULES.MIN_LEADERBOARD_PLAYS} racers. Your run counts from the first attempt.`;
     return {
       type: 'vaultline-init',
       serverNow: now,
@@ -902,10 +918,8 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       raids: cards,
       recentRaid: recent,
       vaultOfTheDay: crown,
-      payoff,
-      discussionUrl: isT3(postId)
-        ? `https://www.reddit.com/comments/${postId.slice(3)}/`
-        : null,
+      payoff: payoffLine(leaderboard, crown),
+      discussionUrl: discussionUrl(postId),
     };
   }
 
@@ -913,6 +927,24 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
     const viewer = await user(false);
     if (viewer) await saveUser(viewer);
     return c.json(await initResponse(viewer, deps.now()));
+  });
+
+  router.get('/splash', async (c) => {
+    const now = deps.now();
+    const day = utcDay(now);
+    const [vault, stats, crown] = await Promise.all([
+      dayVault(day),
+      deps.redis.hGetAll(k.dayStats(day)),
+      vaultOfTheDay(now),
+    ]);
+    return c.json<SplashResponse>({
+      serverNow: now,
+      vault: dailyView(vault),
+      payoff: payoffLine(
+        { plays: Number(stats.plays ?? 0), clears: Number(stats.clears ?? 0) },
+        crown
+      ),
+    });
   });
 
   router.get('/leaderboard', async (c) => {
@@ -1264,6 +1296,9 @@ export function createRaceRouter(deps: RaceDeps = defaults) {
       shareLine,
       message,
       raid: raid ? await raidCard(raid, viewer, deps.now()) : null,
+      discussionUrl: entry
+        ? discussionUrl(await deps.redis.get(postKeys.daily(entry.dayKey)))
+        : null,
     });
   });
 

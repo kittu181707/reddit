@@ -20,11 +20,18 @@ export type DailyVaultView = {
   layout: VaultLayout;
 };
 
+export type SplashResponse = {
+  vault: DailyVaultView;
+  payoff: string;
+  serverNow: number;
+};
+
 export type AttemptView = {
   id: string;
   mode: AttemptMode;
   vaultId: string;
   startedAt: number;
+  finishedAt: number | null;
   expiresAt: number | null;
   firstStep: Point | null;
   status: AttemptStatus;
@@ -40,6 +47,7 @@ export type RaceEntryView = {
   hints: number;
   clearedAt: number | null;
   clearMoves: number | null;
+  clearAttemptId: string | null;
   openAttempt: AttemptView | null;
 };
 
@@ -178,6 +186,7 @@ export type FinishAttemptResponse = {
   shareLine: string;
   message: string;
   raid: RaidCard | null;
+  discussionUrl: string | null;
 };
 
 export type HintResponse = {

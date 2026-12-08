@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import {
+  canStep,
   DIR_DELTA,
   getGuardFrame,
   getGuardVisionTiles,
-  isAdjacentOrSame,
   isLaserActive,
   isWall,
   samePoint,
@@ -33,7 +33,6 @@ type VaultBoardProps = {
   hasBonus: boolean;
   status: 'playing' | 'caught' | 'cleared';
   caughtBy?: 'guard' | 'laser' | null | undefined;
-  showGhost: boolean;
   highlightSlots?: Point[] | undefined;
   selectedSlot?: Point | null;
   interactive?: boolean;
@@ -52,7 +51,6 @@ export const VaultBoard = ({
   hasBonus,
   status,
   caughtBy,
-  showGhost,
   highlightSlots,
   selectedSlot,
   interactive = true,
@@ -63,7 +61,7 @@ export const VaultBoard = ({
   // 64 = 16x16 pixel grid at 4 SVG units per game pixel
   const cell = 64;
   const padX = 12;
-  const padTop = 28;
+  const padTop = 12;
   const padBottom = 12;
   const boardPx = floor.size * cell;
   const totalW = boardPx + padX * 2;
@@ -82,10 +80,8 @@ export const VaultBoard = ({
   const characterPixel = 1.8;
   const canMoveTo = (point: Point) =>
     status === 'playing' &&
-    (requiredStep
-      ? samePoint(requiredStep, point)
-      : isAdjacentOrSame(playerPos, point)) &&
-    !isWall(floor, point);
+    (!requiredStep || samePoint(requiredStep, point)) &&
+    canStep(floor, playerPos, point);
 
   const slotSet = new Set((highlightSlots ?? []).map((s) => `${s.x},${s.y}`));
 
@@ -114,7 +110,7 @@ export const VaultBoard = ({
     cyan: '#67e8f9',
     green: '#4ade80',
     pink: '#fb7185',
-    teal: '#2dd4bf',
+    steel: '#a6adca',
     red: '#f87171',
   };
 
@@ -153,14 +149,14 @@ export const VaultBoard = ({
   for (const [i, v] of floor.vents.entries()) {
     glowSpots.push({
       key: `vent-a-${i}`,
-      color: 'teal',
+      color: 'steel',
       x: cx(v.a.x),
       y: cy(v.a.y) + 6,
       r: 24,
     });
     glowSpots.push({
       key: `vent-b-${i}`,
-      color: 'teal',
+      color: 'steel',
       x: cx(v.b.x),
       y: cy(v.b.y) + 6,
       r: 24,
@@ -223,14 +219,47 @@ export const VaultBoard = ({
   }
 
   return (
-    <div className="vault-board-frame pixel-frame w-full mx-auto select-none">
+    <div className="pixel-frame w-full select-none">
       <div className="relative overflow-hidden bg-[#080d1a]">
         <svg
           viewBox={`0 0 ${totalW} ${totalH}`}
           className="block w-full h-auto touch-manipulation"
           shapeRendering="crispEdges"
-          role="img"
-          aria-label={`Vault floor ${floor.floorIndex}: ${floor.title}`}
+          role="group"
+          aria-label={`${floor.title}, 8 by 8 vault`}
+          tabIndex={editorMode ? -1 : 0}
+          onKeyDown={(event) => {
+            if (
+              !interactive ||
+              editorMode ||
+              event.defaultPrevented ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey
+            )
+              return;
+            const delta = {
+              ArrowUp: DIR_DELTA.N,
+              w: DIR_DELTA.N,
+              ArrowDown: DIR_DELTA.S,
+              s: DIR_DELTA.S,
+              ArrowLeft: DIR_DELTA.W,
+              a: DIR_DELTA.W,
+              ArrowRight: DIR_DELTA.E,
+              d: DIR_DELTA.E,
+              ' ': { x: 0, y: 0 },
+            };
+            const direction = Object.entries(delta).find(
+              ([key]) => key === event.key
+            )?.[1];
+            if (!direction) return;
+            event.preventDefault();
+            const target = {
+              x: playerPos.x + direction.x,
+              y: playerPos.y + direction.y,
+            };
+            if (canMoveTo(target)) onCellTap(target);
+          }}
         >
           <defs>
             {/* Pixel-stepped diagonal red/orange hazard stripes */}
@@ -348,18 +377,6 @@ export const VaultBoard = ({
 
           {/* Outer Pixel Room Backdrop */}
           <rect x="0" y="0" width={totalW} height={totalH} fill="#090e1c" />
-          {floor.guards.length > 0 && (
-            <text
-              x={totalW / 2}
-              y="14"
-              textAnchor="middle"
-              fontSize="7.5"
-              fontFamily="monospace"
-              fill="#e7c98b"
-            >
-              TORCH = SIGHT · DASHED = NEXT TURN
-            </text>
-          )}
           <rect
             x="2"
             y="2"
@@ -956,7 +973,7 @@ export const VaultBoard = ({
               y1={cy(v.a.y)}
               x2={cx(v.b.x)}
               y2={cy(v.b.y)}
-              stroke="#2dd4bf"
+              stroke="#a6adca"
               strokeOpacity="0.38"
               strokeWidth="2"
               strokeDasharray="4 4"
@@ -985,8 +1002,8 @@ export const VaultBoard = ({
                       y={vy - 12}
                       width={32}
                       height={24}
-                      fill="#0f3d44"
-                      stroke="#2dd4bf"
+                      fill="#303647"
+                      stroke="#a6adca"
                       strokeWidth="2"
                     />
                     <rect
@@ -994,21 +1011,21 @@ export const VaultBoard = ({
                       y={vy - 7}
                       width={22}
                       height={3}
-                      fill="#5eead4"
+                      fill="#d6d9e6"
                     />
                     <rect
                       x={vx - 11}
                       y={vy - 1}
                       width={22}
                       height={3}
-                      fill="#5eead4"
+                      fill="#d6d9e6"
                     />
                     <rect
                       x={vx - 11}
                       y={vy + 5}
                       width={22}
                       height={3}
-                      fill="#5eead4"
+                      fill="#d6d9e6"
                     />
                   </g>
                 );
@@ -1033,30 +1050,6 @@ export const VaultBoard = ({
                     stroke={isJump ? '#2dd4bf' : '#f8fafc'}
                     strokeWidth="2.5"
                     strokeOpacity="0.45"
-                    strokeDasharray={isJump ? '4 4' : '6 4'}
-                  />
-                );
-              })}
-            </g>
-          )}
-
-          {/* House Ghost Route */}
-          {showGhost && floor.houseGhost.length > 1 && (
-            <g pointerEvents="none">
-              {floor.houseGhost.slice(0, -1).map((pt, idx) => {
-                const next = floor.houseGhost[idx + 1]!;
-                const isJump =
-                  Math.abs(pt.x - next.x) + Math.abs(pt.y - next.y) > 1;
-                return (
-                  <line
-                    key={`g-${idx}`}
-                    x1={cx(pt.x)}
-                    y1={cy(pt.y)}
-                    x2={cx(next.x)}
-                    y2={cy(next.y)}
-                    stroke={isJump ? '#2dd4bf' : '#fbbf24'}
-                    strokeWidth="3"
-                    strokeOpacity="0.88"
                     strokeDasharray={isJump ? '4 4' : '6 4'}
                   />
                 );
@@ -1192,53 +1185,13 @@ export const VaultBoard = ({
                   strokeOpacity={active ? 1 : 0.45}
                   strokeDasharray={active ? undefined : '4 4'}
                 />
-                {active && (
-                  <g>
-                    <rect
-                      x={cx(l.x) - 12}
-                      y={yMid - 20}
-                      width={24}
-                      height={12}
-                      fill="#7f1d1d"
-                      stroke="#fca5a5"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={cx(l.x)}
-                      y={yMid - 11}
-                      textAnchor="middle"
-                      fontSize="8.5"
-                      fontWeight="bold"
-                      fill="#ffffff"
-                      fontFamily="monospace"
-                    >
-                      ON
-                    </text>
-                  </g>
-                )}
-                {nextActive && !active && (
-                  <g>
-                    <rect
-                      x={cx(l.x) - 16}
-                      y={yMid - 20}
-                      width={32}
-                      height={12}
-                      fill="#451a03"
-                      stroke="#fbbf24"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={cx(l.x)}
-                      y={yMid - 11}
-                      textAnchor="middle"
-                      fontSize="8.5"
-                      fontWeight="bold"
-                      fill="#fbbf24"
-                      fontFamily="monospace"
-                    >
-                      NEXT
-                    </text>
-                  </g>
+                {nextActive && (
+                  <path
+                    d={`M ${cx(l.x) - 8} ${yMid - 20} h 16 l -8 10 z`}
+                    fill="#fbbf24"
+                    stroke="#451a03"
+                    strokeWidth="2"
+                  />
                 )}
               </g>
             );
@@ -1333,17 +1286,6 @@ export const VaultBoard = ({
                 <rect x="-2" y="-5" width="4" height="5" fill="#091124" />
               </>
             )}
-            <text
-              x="0"
-              y="18"
-              textAnchor="middle"
-              fontSize="8.5"
-              fontWeight="bold"
-              fontFamily="monospace"
-              fill={hasLoot ? '#bbf7d0' : '#fbcfe8'}
-            >
-              EXIT
-            </text>
           </g>
 
           {/* A light dashed path previews patrol movement without hazard boxes. */}
@@ -1703,17 +1645,10 @@ export const VaultBoard = ({
                           stroke="#091124"
                           strokeWidth="2"
                         />
-                        <text
-                          x={gx}
-                          y={gy - 22}
-                          textAnchor="middle"
-                          fontSize="14"
-                          fontWeight="900"
+                        <path
+                          d={`M ${gx - 2} ${gy - 33} h 4 v 7 h -4 z m 0 9 h 4 v 3 h -4 z`}
                           fill="#091124"
-                          fontFamily="monospace"
-                        >
-                          !
-                        </text>
+                        />
                       </g>
                     )}
                   </g>
@@ -1790,111 +1725,106 @@ export const VaultBoard = ({
             </g>
           ))}
 
-          {editorMode && (
-            <g
-              pointerEvents="none"
-              fill="#fde68a"
-              fontFamily="monospace"
-              fontSize="9"
-              textAnchor="middle"
-            >
-              <text x={cx(floor.start.x)} y={cy(floor.start.y) + 28}>
-                START
-              </text>
-              {floor.guards.flatMap((guard, i) =>
-                guard.frames.map((frame, j) => (
-                  <text
-                    key={`${i}-${j}`}
-                    x={cx(frame.x) - 18}
-                    y={cy(frame.y) - 18}
-                  >
-                    {i + 1}.{j + 1}
-                  </text>
-                ))
-              )}
-            </g>
-          )}
-
           {/* Layer 3: Full-cell Hit Targets */}
-          {interactive &&
-            Array.from({ length: floor.size }).map((_, y) =>
-              Array.from({ length: floor.size }).map((__, x) => {
-                const p = { x, y };
-                const wall = isWall(floor, p);
-                const canReach = canMoveTo(p);
-                const isSlot = slotSet.has(`${x},${y}`);
-                return (
-                  <rect
-                    key={`hit-${x}-${y}`}
-                    x={padX + x * cell}
-                    y={padTop + y * cell}
-                    width={cell}
-                    height={cell}
-                    fill="transparent"
-                    role="button"
-                    aria-label={
-                      !editorMode && canReach && samePoint(p, playerPos)
-                        ? 'Wait on your tile'
-                        : `Tile ${x + 1}, ${y + 1}${wall ? ', wall' : ''}`
+          {Array.from({ length: floor.size }).map((_, y) =>
+            Array.from({ length: floor.size }).map((__, x) => {
+              const p = { x, y };
+              const label = [
+                isWall(floor, p) ? 'wall' : '',
+                samePoint(p, floor.start) ? 'start' : '',
+                samePoint(p, floor.loot) && !hasLoot ? 'diamond' : '',
+                samePoint(p, floor.exit)
+                  ? hasLoot
+                    ? 'open exit'
+                    : 'locked exit'
+                  : '',
+                floor.vents.some(
+                  (vent) => samePoint(p, vent.a) || samePoint(p, vent.b)
+                )
+                  ? 'vent'
+                  : '',
+                floor.lasers.some(
+                  (laser) =>
+                    samePoint(p, laser) && isLaserActive(laser, turn + 1)
+                )
+                  ? 'laser next turn'
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(', ');
+              const canReach = canMoveTo(p);
+              const isSlot = slotSet.has(`${x},${y}`);
+              return (
+                <rect
+                  key={`hit-${x}-${y}`}
+                  x={padX + x * cell}
+                  y={padTop + y * cell}
+                  width={cell}
+                  height={cell}
+                  fill="transparent"
+                  role="button"
+                  aria-label={
+                    !editorMode && canReach && samePoint(p, playerPos)
+                      ? 'Wait on your tile'
+                      : `Tile ${x + 1}, ${y + 1}${label ? `, ${label}` : ''}`
+                  }
+                  aria-disabled={!interactive || !(editorMode || canReach)}
+                  data-cell={`${x},${y}`}
+                  tabIndex={interactive && (editorMode || canReach) ? 0 : -1}
+                  onClick={(event) => {
+                    if (!interactive) return;
+                    if (editorMode || canReach) {
+                      onCellTap(p);
+                      return;
                     }
-                    aria-disabled={!(editorMode || canReach)}
-                    data-cell={`${x},${y}`}
-                    tabIndex={editorMode || canReach ? 0 : -1}
-                    onClick={(event) => {
-                      if (editorMode || canReach) {
-                        onCellTap(p);
-                        return;
-                      }
-                      const square =
-                        event.currentTarget.getBoundingClientRect();
-                      const snap = [
-                        {
-                          point: { x: x - 1, y },
-                          distance: event.clientX - square.left,
-                        },
-                        {
-                          point: { x: x + 1, y },
-                          distance: square.right - event.clientX,
-                        },
-                        {
-                          point: { x, y: y - 1 },
-                          distance: event.clientY - square.top,
-                        },
-                        {
-                          point: { x, y: y + 1 },
-                          distance: square.bottom - event.clientY,
-                        },
-                      ]
-                        .filter(
-                          ({ point, distance }) =>
-                            distance >= 0 &&
-                            distance <= 5 &&
-                            point.x >= 0 &&
-                            point.x < floor.size &&
-                            point.y >= 0 &&
-                            point.y < floor.size &&
-                            !samePoint(point, playerPos) &&
-                            canMoveTo(point)
-                        )
-                        .sort((a, b) => a.distance - b.distance)[0];
-                      if (snap) onCellTap(snap.point);
-                    }}
-                    onKeyDown={(e) => {
-                      if (
-                        (e.key === 'Enter' || e.key === ' ') &&
-                        (editorMode || canReach)
-                      ) {
-                        e.preventDefault();
-                        onCellTap(p);
-                      }
-                    }}
-                    className={
-                      canReach || isSlot ? 'cursor-pointer' : 'cursor-default'
+                    const square = event.currentTarget.getBoundingClientRect();
+                    const snap = [
+                      {
+                        point: { x: x - 1, y },
+                        distance: event.clientX - square.left,
+                      },
+                      {
+                        point: { x: x + 1, y },
+                        distance: square.right - event.clientX,
+                      },
+                      {
+                        point: { x, y: y - 1 },
+                        distance: event.clientY - square.top,
+                      },
+                      {
+                        point: { x, y: y + 1 },
+                        distance: square.bottom - event.clientY,
+                      },
+                    ]
+                      .filter(
+                        ({ point, distance }) =>
+                          distance >= 0 &&
+                          distance <= 5 &&
+                          !samePoint(point, playerPos) &&
+                          canMoveTo(point)
+                      )
+                      .sort((a, b) => a.distance - b.distance)[0];
+                    if (snap) onCellTap(snap.point);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      interactive &&
+                      (e.key === 'Enter' || e.key === ' ') &&
+                      (editorMode || canReach)
+                    ) {
+                      e.preventDefault();
+                      onCellTap(p);
                     }
-                  />
-                );
-              })
-            )}
+                  }}
+                  className={
+                    interactive && (editorMode || canReach || isSlot)
+                      ? 'cursor-pointer'
+                      : 'cursor-default'
+                  }
+                />
+              );
+            })
+          )}
 
           {/* Pixel Corner Brackets */}
           <g fill="#fbbf24" pointerEvents="none">
@@ -1912,11 +1842,7 @@ export const VaultBoard = ({
 
       {/* Pixel Frame Rail */}
       <div className="flex items-center justify-between gap-2 px-2 pt-1.5 pb-0.5 font-mono text-xs tracking-[0.12em] text-[#fbbf24]/85">
-        <span className="shrink-0">
-          {floor.size === 8
-            ? 'VAULT'
-            : `FL-${String(floor.floorIndex).padStart(2, '0')}`}
-        </span>
+        <span className="shrink-0">VAULT</span>
         <span className="min-w-0 truncate text-[#f5ebd6]/75">
           {floor.title.toUpperCase()}
         </span>

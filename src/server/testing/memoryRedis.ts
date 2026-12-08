@@ -31,8 +31,10 @@ export function createMemoryRedis() {
     async mGet(keys) {
       return keys.map((key) => values.get(key) ?? null);
     },
-    async set(key, value) {
+    async set(key, value, options) {
+      if (options?.nx && values.has(key)) return null;
       set(key, value);
+      return 'OK';
     },
     async incrBy(key, amount) {
       const value = Number(values.get(key) ?? '0') + amount;

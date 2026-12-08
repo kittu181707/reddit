@@ -1,5 +1,3 @@
-import type { Grade } from '../shared/types';
-
 export type AudioMode = 'full' | 'sfx' | 'muted';
 
 type Chord = {
@@ -705,18 +703,6 @@ class SoundEngine {
     this.tone(554.37, 0.12, 'triangle', 0.09, 0.08);
     this.tone(659.25, 0.28, 'sine', 0.11, 0.16);
     this.vibrate([15, 25, 25]);
-  }
-
-  public playStamp(grade: Grade): void {
-    this.tone(95, 0.14, 'triangle', 0.12, 0.04);
-    if (grade === 'S' || grade === 'A') {
-      this.tone(523.25, 0.14, 'sine', 0.09, 0.12);
-      this.tone(659.25, 0.16, 'sine', 0.09, 0.18);
-      this.tone(783.99, 0.28, 'triangle', 0.1, 0.24);
-    } else {
-      this.tone(392, 0.14, 'triangle', 0.08, 0.12);
-      this.tone(493.88, 0.2, 'sine', 0.08, 0.18);
-    }
   }
 
   public playNearMiss(): void {

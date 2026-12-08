@@ -1,14 +1,9 @@
 import type {
-  DailyModifierId,
-  DailyObjective,
   Direction,
   FloorConfig,
-  FloorOutcome,
-  Grade,
   GuardSpec,
   LaserSpec,
   Point,
-  RankTitle,
 } from './types';
 
 export type PlayState = {
@@ -16,9 +11,6 @@ export type PlayState = {
   turn: number;
   hasLoot: boolean;
   hasBonus: boolean;
-  heat: number;
-  usedVent: boolean;
-  waitedTurns: number;
   route: Point[];
   inputs: Point[];
   status: 'playing' | 'caught' | 'cleared';
@@ -26,13 +18,7 @@ export type PlayState = {
 };
 
 export type StepEvent =
-  | 'step'
-  | 'wait'
-  | 'vent'
-  | 'loot'
-  | 'bonus'
-  | 'caught'
-  | 'cleared';
+  'step' | 'wait' | 'vent' | 'loot' | 'bonus' | 'caught' | 'cleared';
 
 export const DIR_DELTA: Record<Direction, Point> = {
   N: { x: 0, y: -1 },
@@ -46,37 +32,50 @@ export function samePoint(a: Point, b: Point): boolean {
 }
 
 export function inBounds(p: Point, size: number): boolean {
-  return p.x >= 0 && p.x < size && p.y >= 0 && p.y < size;
+  return (
+    Number.isInteger(p.x) &&
+    Number.isInteger(p.y) &&
+    p.x >= 0 &&
+    p.x < size &&
+    p.y >= 0 &&
+    p.y < size
+  );
 }
 
 export function isWall(floor: FloorConfig, p: Point): boolean {
-  return floor.walls.some((w) => w.x === p.x && w.y === p.y);
+  return floor.walls.some((wall) => samePoint(wall, p));
 }
 
 export function isAdjacentOrSame(a: Point, b: Point): boolean {
-  const dist = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-  return dist === 0 || dist === 1;
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= 1;
 }
 
-export function resolveVent(
+export function canStep(
   floor: FloorConfig,
-  p: Point
-): { dest: Point; usedVent: boolean } {
-  for (const v of floor.vents) {
-    if (samePoint(v.a, p)) return { dest: { ...v.b }, usedVent: true };
-    if (samePoint(v.b, p)) return { dest: { ...v.a }, usedVent: true };
+  from: Point,
+  target: Point
+): boolean {
+  return (
+    inBounds(target, floor.size) &&
+    isAdjacentOrSame(from, target) &&
+    !isWall(floor, target)
+  );
+}
+
+function resolveVent(floor: FloorConfig, target: Point): Point {
+  for (const vent of floor.vents) {
+    if (samePoint(vent.a, target)) return vent.b;
+    if (samePoint(vent.b, target)) return vent.a;
   }
-  return { dest: p, usedVent: false };
+  return target;
 }
 
 export function isLaserActive(laser: LaserSpec, turn: number): boolean {
-  const idx = ((turn % laser.period) + laser.period) % laser.period;
-  return laser.onSteps.includes(idx);
+  return laser.onSteps.includes(turn % laser.period);
 }
 
 export function getGuardFrame(guard: GuardSpec, turn: number) {
-  const idx = ((turn % guard.frames.length) + guard.frames.length) % guard.frames.length;
-  return guard.frames[idx]!;
+  return guard.frames[turn % guard.frames.length]!;
 }
 
 export function getGuardVisionTiles(
@@ -89,9 +88,7 @@ export function getGuardVisionTiles(
   const tiles: Point[] = [{ x: frame.x, y: frame.y }];
   for (let step = 1; step <= guard.range; step++) {
     const next = { x: frame.x + delta.x * step, y: frame.y + delta.y * step };
-    if (!inBounds(next, floor.size) || isWall(floor, next)) {
-      break;
-    }
+    if (!inBounds(next, floor.size) || isWall(floor, next)) break;
     tiles.push(next);
   }
   return tiles;
@@ -102,17 +99,20 @@ export function detectHazardAt(
   pos: Point,
   turn: number
 ): 'guard' | 'laser' | null {
-  for (const laser of floor.lasers) {
-    if (samePoint(laser, pos) && isLaserActive(laser, turn)) {
-      return 'laser';
-    }
-  }
-  for (const guard of floor.guards) {
-    const vision = getGuardVisionTiles(floor, guard, turn);
-    if (vision.some((t) => samePoint(t, pos))) {
-      return 'guard';
-    }
-  }
+  if (
+    floor.lasers.some(
+      (laser) => samePoint(laser, pos) && isLaserActive(laser, turn)
+    )
+  )
+    return 'laser';
+  if (
+    floor.guards.some((guard) =>
+      getGuardVisionTiles(floor, guard, turn).some((tile) =>
+        samePoint(tile, pos)
+      )
+    )
+  )
+    return 'guard';
   return null;
 }
 
@@ -122,9 +122,6 @@ export function createInitialPlayState(floor: FloorConfig): PlayState {
     turn: 0,
     hasLoot: false,
     hasBonus: false,
-    heat: 0,
-    usedVent: false,
-    waitedTurns: 0,
     route: [{ ...floor.start }],
     inputs: [],
     status: 'playing',
@@ -135,207 +132,42 @@ export function createInitialPlayState(floor: FloorConfig): PlayState {
 export function stepFloor(
   floor: FloorConfig,
   state: PlayState,
-  target: Point,
-  modifierId: DailyModifierId = 'standard'
+  target: Point
 ): { nextState: PlayState; event: StepEvent } {
-  if (state.status !== 'playing') {
+  if (state.status !== 'playing' || !canStep(floor, state.pos, target))
     return { nextState: state, event: 'wait' };
-  }
-  if (!inBounds(target, floor.size) || isWall(floor, target)) {
-    return { nextState: state, event: 'wait' };
-  }
-  if (!isAdjacentOrSame(state.pos, target)) {
-    return { nextState: state, event: 'wait' };
-  }
 
   const waited = samePoint(state.pos, target);
-  const nextTurn = state.turn + 1;
-  const ventResult = waited
-    ? { dest: target, usedVent: false }
-    : resolveVent(floor, target);
-
-  const landed = ventResult.dest;
-  const heatGain = ventResult.usedVent
-    ? modifierId === 'vent_heatwave'
-      ? 2
-      : 1
-    : 0;
-
+  const landed = waited ? target : resolveVent(floor, target);
+  const turn = state.turn + 1;
   const pickedLoot = !state.hasLoot && samePoint(landed, floor.loot);
   const pickedBonus =
     !state.hasBonus && floor.bonus !== null && samePoint(landed, floor.bonus);
-
   const hasLoot = state.hasLoot || pickedLoot;
-  const hasBonus = state.hasBonus || pickedBonus;
-  const heat = state.heat + heatGain;
-  const usedVent = state.usedVent || ventResult.usedVent;
-  const waitedTurns = state.waitedTurns + (waited ? 1 : 0);
-  const route = [...state.route, { ...landed }];
-  const inputs = [...state.inputs, { ...target }];
-
-  const hazard = detectHazardAt(floor, landed, nextTurn);
-  if (hazard !== null) {
-    return {
-      nextState: {
-        pos: landed,
-        turn: nextTurn,
-        hasLoot,
-        hasBonus,
-        heat,
-        usedVent,
-        waitedTurns,
-        route,
-        inputs,
-        status: 'caught',
-        caughtBy: hazard,
-      },
-      event: 'caught',
-    };
-  }
-
-  if (hasLoot && samePoint(landed, floor.exit)) {
-    return {
-      nextState: {
-        pos: landed,
-        turn: nextTurn,
-        hasLoot,
-        hasBonus,
-        heat,
-        usedVent,
-        waitedTurns,
-        route,
-        inputs,
-        status: 'cleared',
-        caughtBy: null,
-      },
-      event: 'cleared',
-    };
-  }
+  const caughtBy = detectHazardAt(floor, landed, turn);
+  const status = caughtBy
+    ? 'caught'
+    : hasLoot && samePoint(landed, floor.exit)
+      ? 'cleared'
+      : 'playing';
 
   let event: StepEvent = waited ? 'wait' : 'step';
-  if (ventResult.usedVent) event = 'vent';
+  if (status !== 'playing') event = status;
+  else if (!samePoint(landed, target)) event = 'vent';
   else if (pickedLoot) event = 'loot';
   else if (pickedBonus) event = 'bonus';
 
   return {
     nextState: {
-      pos: landed,
-      turn: nextTurn,
+      pos: { ...landed },
+      turn,
       hasLoot,
-      hasBonus,
-      heat,
-      usedVent,
-      waitedTurns,
-      route,
-      inputs,
-      status: 'playing',
-      caughtBy: null,
+      hasBonus: state.hasBonus || pickedBonus,
+      route: [...state.route, { ...landed }],
+      inputs: [...state.inputs, { ...target }],
+      status,
+      caughtBy,
     },
     event,
   };
-}
-
-export function computeHeistScore(
-  outcomes: FloorOutcome[],
-  modifierId: DailyModifierId = 'standard'
-): {
-  grade: Grade;
-  totalMoves: number;
-  totalPar: number;
-  totalHeat: number;
-  bonusCount: number;
-  score: number;
-} {
-  let totalMoves = 0;
-  let totalPar = 0;
-  let totalHeat = 0;
-  let bonusCount = 0;
-  for (const o of outcomes) {
-    if (!o.cleared) continue;
-    totalMoves += o.moves;
-    totalPar += o.par;
-    totalHeat += o.heatAdded;
-    if (o.gotBonus) bonusCount += 1;
-  }
-  const clearedCount = outcomes.filter((o) => o.cleared).length;
-  if (clearedCount === 0) {
-    return {
-      grade: 'C',
-      totalMoves,
-      totalPar,
-      totalHeat,
-      bonusCount,
-      score: 0,
-    };
-  }
-
-  const moveDelta = Math.max(0, totalMoves - totalPar);
-  const bonusValue = modifierId === 'bonus_rush' ? 350 : 200;
-  const score = Math.max(
-    100,
-    clearedCount * 500 + bonusCount * bonusValue - moveDelta * 25 - totalHeat * 60
-  );
-
-  let grade: Grade = 'C';
-  if (clearedCount === 3 && moveDelta <= 2 && totalHeat <= 1 && bonusCount >= 1) {
-    grade = 'S';
-  } else if (clearedCount >= 2 && moveDelta <= 4 && totalHeat <= 2) {
-    grade = 'A';
-  } else if (clearedCount >= 1 && moveDelta <= 6) {
-    grade = 'B';
-  }
-
-  return { grade, totalMoves, totalPar, totalHeat, bonusCount, score };
-}
-
-export function formatRouteGlyph(
-  caseNumber: number,
-  outcomes: FloorOutcome[],
-  grade: Grade
-): string {
-  const num = String(caseNumber).padStart(3, '0');
-  const parts = outcomes
-    .filter((o) => o.cleared)
-    .map((o) => {
-      const ventMark = o.usedVent ? 'V' : '';
-      const bonusMark = o.gotBonus ? '+' : '';
-      return `F${o.floorIndex}:${o.moves}/${o.par}${ventMark}${bonusMark}`;
-    });
-  if (parts.length === 0) {
-    const firstOutcome = outcomes[0];
-    return `VAULTLINE #${num} [${grade}] | ${firstOutcome ? `F${firstOutcome.floorIndex}:X(${firstOutcome.moves})` : 'CAUGHT'}`;
-  }
-  return `VAULTLINE #${num} [${grade}] | ${parts.join(' · ')}`;
-}
-
-export function getRankForClears(cumulativeClears: number): RankTitle {
-  if (cumulativeClears >= 15) return 'Phantom';
-  if (cumulativeClears >= 7) return 'Cat Burglar';
-  if (cumulativeClears >= 3) return 'Lockpick';
-  return 'Rookie';
-}
-
-export function evaluateDailyObjectives(
-  outcomes: FloorOutcome[]
-): DailyObjective[] {
-  const cleared = outcomes.filter((o) => o.cleared);
-  return [
-    {
-      id: 'no_wait',
-      label: 'Ghost Stepper (No Wait)',
-      achieved:
-        cleared.length > 0 &&
-        cleared.every((o) => (o.waitedTurns ?? 0) === 0),
-    },
-    {
-      id: 'vent_risk',
-      label: 'Vent Runner (Shortcut)',
-      achieved: cleared.some((o) => o.usedVent),
-    },
-    {
-      id: 'ruby_grab',
-      label: 'Ruby Hunter (Bonus)',
-      achieved: cleared.some((o) => o.gotBonus),
-    },
-  ];
 }

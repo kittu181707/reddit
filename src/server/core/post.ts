@@ -41,6 +41,18 @@ function utcDayKey(now = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
+async function claim(store: CommunityRedis, key: string) {
+  const saved = await store.set(key, 'pending', {
+    nx: true,
+    expiration: new Date(Date.now() + 120_000),
+  });
+  if (saved !== 'OK')
+    throw new CommunityError(
+      'This action is already being saved. Try again shortly.',
+      409
+    );
+}
+
 export async function createPost(
   targetDayKey?: string,
   deps: PostDeps = defaultPostDeps
@@ -49,16 +61,23 @@ export async function createPost(
   const key = postKeys.daily(dayKey);
   const existing = await deps.redis.get(key);
   if (isT3(existing)) return { id: existing };
+  await claim(deps.redis, key);
   const title = `Vaultline — Case #${String(caseNumberFor(dayKey)).padStart(
     3,
     '0'
   )}: crack today's vault`;
 
-  const post = await deps.submitCustomPost({
-    title,
-    ...(deps.subredditName ? { subredditName: deps.subredditName } : {}),
-    entry: 'default',
-  });
+  let post;
+  try {
+    post = await deps.submitCustomPost({
+      title,
+      ...(deps.subredditName ? { subredditName: deps.subredditName } : {}),
+      entry: 'default',
+    });
+  } catch (error) {
+    await deps.redis.del(key);
+    throw error;
+  }
 
   await Promise.all([
     deps.redis.set(postKeys.dayOf(post.id), dayKey),
@@ -77,17 +96,25 @@ export async function pinRaceRules(
   if (!day || !isT3(postId))
     throw new CommunityError('Open a Vaultline race post first.');
   const key = postKeys.pinned(postId);
-  if (await deps.redis.get(key)) return;
-  const comment = await deps.submitComment({
-    id: postId,
-    text: [
-      `**Daily Vault Race — ${day} UTC**`,
-      '',
-      'Collect the diamond and reach the exit. Your time includes every attempt. Getting caught adds 10 seconds; a hint adds 20 seconds.',
-      '',
-      `Result format: \`${formatShareLine(41_000, 2)}\``,
-    ].join('\n'),
-  });
+  const existing = await deps.redis.get(key);
+  if (existing?.startsWith('t1_')) return;
+  await claim(deps.redis, key);
+  let comment;
+  try {
+    comment = await deps.submitComment({
+      id: postId,
+      text: [
+        `**Daily Vault Race — ${day} UTC**`,
+        '',
+        'Collect the diamond and reach the exit. Your time includes every attempt. Getting caught adds 10 seconds; a hint adds 20 seconds.',
+        '',
+        `Result format: \`${formatShareLine(41_000, 2)}\``,
+      ].join('\n'),
+    });
+  } catch (error) {
+    await deps.redis.del(key);
+    throw error;
+  }
   await deps.redis.set(key, comment.id);
   await comment.distinguish(true);
 }

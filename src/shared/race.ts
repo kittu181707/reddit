@@ -2,7 +2,6 @@ import {
   createInitialPlayState,
   detectHazardAt,
   isAdjacentOrSame,
-  isWall,
   samePoint,
   stepFloor,
   type PlayState,
@@ -29,10 +28,8 @@ export const RACE_RULES = {
   MIN_LEADERBOARD_PLAYS: 5,
   MIN_PLAYS_FOR_CROWN: 5,
   MAX_ATTEMPTS_PER_DAY: 30,
-  MAX_ACTIVE_RAID_ATTEMPTS: 30,
   VAULT_LIFETIME_MS: 72 * 60 * 60 * 1000,
   REPORT_HIDE_THRESHOLD: 3,
-  RACE_ERRAND: 'Crack the vault faster than anyone.',
 } as const;
 
 export function attemptDeadline(
@@ -111,16 +108,7 @@ export function caseNumberFor(dayKey: string): number {
 export type TrainingVault = {
   layout: VaultLayout;
   firstStep: Point;
-  hints: string[];
 };
-
-export const TRAINING_HINTS = [
-  'Tap a glowing tile to step. Your first move is marked.',
-  'Tap your own tile to wait one turn. Guards and lasers move on every turn.',
-  'Gold cones are guard sight. Red laser bars are lethal while lit.',
-  'Steel grates are vents. Step on one to warp, or walk around it.',
-  'Collect the diamond, then reach the green exit. Exits stay locked until you do.',
-];
 
 type LiteState = {
   pos: Point;
@@ -155,9 +143,6 @@ function stepLite(
     turn: state.turn,
     hasLoot: state.hasLoot,
     hasBonus: false,
-    heat: 0,
-    usedVent: false,
-    waitedTurns: 0,
     route: [],
     inputs: [],
     status: state.status,
@@ -231,11 +216,11 @@ function shortestPath(
 }
 
 export function shortestFromState(
-  layout: VaultLayout | ReturnType<typeof asFloor>,
+  layout: VaultLayout,
   state: PlayState,
   maxTurns = 60
 ): { turns: number; firstStep: Point } | null {
-  const floor = 'motifId' in layout ? layout : asFloor(layout);
+  const floor = asFloor(layout);
   const period = computeHazardPeriod(floor);
   const start: LiteState = liteState(state);
   const queue: Array<{ state: LiteState; turns: number; first: Point | null }> =
@@ -368,10 +353,6 @@ function countDecoys(
   return targets.size;
 }
 
-function guardCycle(guard: GuardSpec) {
-  return Math.max(1, guard.frames.length);
-}
-
 export function hazardDensity(layout: VaultLayout): number {
   const tiles = new Set<string>();
   for (const laser of layout.lasers) tiles.add(`${laser.x},${laser.y}`);
@@ -446,12 +427,12 @@ export function analyzeVault(
       ? 'Too many tiles contain security. Leave more safe space.'
       : counts.overflow
         ? 'This vault has too many distinct routes to verify fairly.'
-        : counts.optimal === 0
-          ? 'The fastest escape must have a route without repeated tiles on each leg.'
-          : counts.optimal > rules.maxOptimalSolutions
-            ? 'Too many optimal routes. Add one fair chokepoint.'
-            : counts.near > rules.maxNearOptimalSolutions
-              ? 'Too many near-optimal routes. Tighten the layout.'
+        : counts.optimal > rules.maxOptimalSolutions
+          ? 'Too many optimal routes. Add one fair chokepoint.'
+          : counts.near > rules.maxNearOptimalSolutions
+            ? 'Too many near-optimal routes. Tighten the layout.'
+            : counts.optimal === 0
+              ? 'The fastest escape must have a route without repeated tiles on each leg.'
               : decoys < rules.minDecoyBranches
                 ? `Add at least ${rules.minDecoyBranches} believable dead ends.`
                 : undefined;
@@ -616,7 +597,6 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-export const makeRandom = mulberry32;
 
 function hashString(value: string): number {
   let h = 2166136261;
@@ -626,7 +606,6 @@ function hashString(value: string): number {
   }
   return h >>> 0;
 }
-export const hashSeed = hashString;
 
 function neighbors(point: Point): Point[] {
   return [
@@ -835,7 +814,10 @@ function trainingLayout(): VaultLayout {
   };
 }
 
+let lesson: { race: RaceVault; training: TrainingVault } | undefined;
+
 export function trainingVault(): { race: RaceVault; training: TrainingVault } {
+  if (lesson) return lesson;
   const layout = trainingLayout();
   const metrics = analyzeVault(layout, PLAYER_VAULT_RULES);
   const firstStep = metrics.bestInputs[0] ?? layout.start;
@@ -847,14 +829,14 @@ export function trainingVault(): { race: RaceVault; training: TrainingVault } {
     metrics,
     hash: layoutHash(layout),
   };
-  return {
+  lesson = {
     race,
     training: {
       layout,
       firstStep,
-      hints: TRAINING_HINTS,
     },
   };
+  return lesson;
 }
 
 export function raceRankKey(input: {
@@ -895,10 +877,6 @@ export function formatShareLine(ms: number, attempts: number): string {
   return `Cracked in ${time}, ${attempts} ${attempts === 1 ? 'try' : 'tries'}`;
 }
 
-export function formatRouteGlyph(vault: RaceVault, moves: number): string {
-  return `VAULTLINE #${String(vault.caseNumber).padStart(3, '0')} · ${moves} moves · ${vault.metrics.difficulty ?? 'Vault'}`;
-}
-
 export function validateDailyMetrics(vault: RaceVault): string | null {
   const metrics = vault.metrics;
   if (!metrics.solvable || metrics.par === null) return 'unsolvable';
@@ -917,8 +895,13 @@ export function validateDailyMetrics(vault: RaceVault): string | null {
   for (const guard of vault.layout.guards) {
     if (guard.frames.length > DAILY_VAULT_RULES.maxGuardCycle)
       return 'guard cycle too long';
-    for (let i = 1; i < guard.frames.length; i++)
-      if (!isAdjacentOrSame(guard.frames[i - 1]!, guard.frames[i]!))
+    for (let i = 0; i < guard.frames.length; i++)
+      if (
+        !isAdjacentOrSame(
+          guard.frames[i]!,
+          guard.frames[(i + 1) % guard.frames.length]!
+        )
+      )
         return 'guard patrol must move one tile at a time';
   }
   for (const laser of vault.layout.lasers)
@@ -928,48 +911,3 @@ export function validateDailyMetrics(vault: RaceVault): string | null {
   if (!proof.ok) return 'solver route rejected';
   return null;
 }
-
-export function rangeWithin(point: Point, size = 8): boolean {
-  return point.x >= 0 && point.y >= 0 && point.x < size && point.y < size;
-}
-
-export function firstLegalTarget(
-  state: PlayState,
-  target: Point,
-  floor: ReturnType<typeof asFloor>
-): Point {
-  if (
-    rangeWithin(target) &&
-    !isWall(floor, target) &&
-    isAdjacentOrSame(state.pos, target)
-  )
-    return { ...target };
-  return { ...state.pos };
-}
-
-export function directionTo(from: Point, to: Point): Point {
-  return { x: to.x - from.x, y: to.y - from.y };
-}
-
-export function clampMove(
-  state: PlayState,
-  target: Point,
-  floor: ReturnType<typeof asFloor>
-): Point {
-  return firstLegalTarget(state, target, floor);
-}
-
-export function isTrainingCleared(state: PlayState): boolean {
-  return state.status === 'cleared';
-}
-
-export const _test = {
-  countRoutes,
-  countDecoys,
-  shortestPath,
-  canonicalLayout,
-  inducedPath,
-  branchCells,
-  guardCycle,
-  buildCandidate,
-};

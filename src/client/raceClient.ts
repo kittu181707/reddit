@@ -11,21 +11,36 @@ import type {
   PublishVaultResponse,
   RaidCard,
   ReportVaultResponse,
+  SplashResponse,
 } from '../shared/raceApi';
 import type { VaultLayout } from '../shared/layout';
 import type { Point } from '../shared/types';
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(
-    `/api${path}`,
-    body === undefined
-      ? undefined
-      : {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
+export function isStaticDemo(): boolean {
+  return (
+    import.meta.env.VITE_STATIC_DEMO === 'true' ||
+    (import.meta.env.DEV &&
+      new URLSearchParams(window.location.search).get('demo') === '1')
   );
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const response =
+    (import.meta.env.VITE_STATIC_DEMO === 'true' || import.meta.env.DEV) &&
+    isStaticDemo()
+      ? await import('./staticDemo').then(({ requestDemo }) =>
+          requestDemo(path, body)
+        )
+      : await fetch(
+          `/api${path}`,
+          body === undefined
+            ? undefined
+            : {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+              }
+        );
   const data = await response.json();
   if (!response.ok) {
     const message =
@@ -41,9 +56,10 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const raceApi = {
+  splash: () => request<SplashResponse>('/splash'),
   init: () => request<InitResponse>('/init'),
-  beginRace: () =>
-    request<BeginAttemptResponse>('/begin-attempt', { mode: 'race' }),
+  beginRace: (dayKey?: string) =>
+    request<BeginAttemptResponse>('/begin-attempt', { mode: 'race', dayKey }),
   beginTraining: () =>
     request<BeginAttemptResponse>('/begin-attempt', { mode: 'training' }),
   beginRaid: (vaultId: string) =>

@@ -5,5 +5,9 @@ import { devvit } from '@devvit/start/vite';
 
 export default defineConfig({
   base: process.env.GITHUB_PAGES === 'true' ? './' : '/',
-  plugins: [react(), tailwind(), devvit()],
+  plugins: [
+    react(),
+    tailwind(),
+    devvit({ client: { build: { sourcemap: false } } }),
+  ],
 });

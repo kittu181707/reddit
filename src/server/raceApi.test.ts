@@ -553,3 +553,30 @@ void test('only an explicit verified result action comments, on the right post a
     { id: 't3_race', text: 'Cracked in 41s, 1 try', runAs: 'USER' },
   ]);
 });
+
+void test('the inline preview is anonymous and shares the persisted daily board without its proof', async () => {
+  const harness = createHarness();
+  harness.as(null);
+  const splash = await harness.call('GET', '/api/splash');
+  assert.equal(splash.status, 200);
+  assert.equal(record(splash.body.vault).dayKey, DAY);
+  assert.ok(!('metrics' in record(splash.body.vault)));
+  assert.ok(!('leaderboard' in splash.body));
+  harness.as(user(1));
+  const actual = await harness.call('POST', '/api/begin-attempt', {
+    mode: 'race',
+  });
+  assert.deepEqual(actual.body.vault, splash.body.vault);
+});
+
+void test('rate limits are shared across router instances and reset each minute', async () => {
+  const first = createHarness();
+  const second = createHarness(first.memory);
+  const comment = (harness: Harness) =>
+    harness.call('POST', '/api/comment-result', {});
+  for (let i = 0; i < 6; i++)
+    assert.equal((await comment(i % 2 ? first : second)).status, 400);
+  assert.equal((await comment(first)).status, 429);
+  second.advance(60_000);
+  assert.equal((await comment(second)).status, 400);
+});

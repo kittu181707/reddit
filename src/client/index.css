@@ -83,11 +83,22 @@
 }
 
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-5px); }
-  40% { transform: translateX(5px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(3px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
 }
 
 .animate-shake {
@@ -190,7 +201,8 @@
 }
 
 @keyframes splash-cone {
-  0%, 100% {
+  0%,
+  100% {
     transform: rotate(-18deg);
   }
   50% {
@@ -226,7 +238,8 @@
 }
 
 @keyframes glint {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.72;
     transform: scale(0.95);
   }
@@ -276,8 +289,13 @@
 }
 
 .vault-frame {
-  background:
-    linear-gradient(155deg, #33475c 0%, #142436 24%, #0a1726 62%, #23364a 100%);
+  background: linear-gradient(
+    155deg,
+    #33475c 0%,
+    #142436 24%,
+    #0a1726 62%,
+    #23364a 100%
+  );
   border: 1px solid rgba(212, 168, 67, 0.52);
   box-shadow:
     0 14px 32px rgba(0, 0, 0, 0.55),
@@ -452,7 +470,7 @@
   font-family: 'Silkscreen', ui-monospace, monospace;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  white-space: nowrap;
+  text-align: center;
   transition:
     transform 60ms steps(2, end),
     background-color 120ms linear,
@@ -542,7 +560,7 @@
   border-radius: 0;
   padding: 0.1rem 0.4rem;
   font-family: 'Silkscreen', ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   line-height: 1.4;
   text-transform: uppercase;
@@ -592,6 +610,34 @@
   margin-inline: -10px;
 }
 
+.legend-grate,
+.legend-laser,
+.legend-beam,
+.legend-next {
+  display: inline-block;
+  flex: 0 0 14px;
+  height: 12px;
+}
+
+.legend-grate {
+  border: 1px solid #a6adca;
+  background: repeating-linear-gradient(#303647 0 2px, #d6d9e6 2px 3px);
+}
+
+.legend-laser {
+  background: repeating-linear-gradient(135deg, #f87171 0 2px, #7f1d1d 2px 5px);
+}
+
+.legend-beam {
+  clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 55%);
+  background: #fbbf24;
+}
+
+.legend-next {
+  clip-path: polygon(0 10%, 100% 10%, 50% 90%);
+  background: #fbbf24;
+}
+
 .vault-feed-row {
   display: flex;
   align-items: flex-start;
@@ -614,15 +660,34 @@
   border-block: 2px solid #24384e;
 }
 
-.profile-counters > div { display: flex; flex-direction: column; }
-.profile-counters strong { color: #e6c46e; font-size: 26px; }
-.profile-counters span { color: #a8b8cc; font-size: 12px; }
-.movement-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.profile-counters > div {
+  display: flex;
+  flex-direction: column;
+}
+.profile-counters strong {
+  color: #e6c46e;
+  font-size: 26px;
+}
+.profile-counters span {
+  color: #a8b8cc;
+  font-size: 12px;
+}
+.movement-pad {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
 
 @media (max-width: 400px) {
-  .vault-thumbnail { width: 62px; }
-  .vault-feed-row { gap: 9px; }
-  .vault-feed-row h3 { font-size: 15px; }
+  .vault-thumbnail {
+    width: 62px;
+  }
+  .vault-feed-row {
+    gap: 9px;
+  }
+  .vault-feed-row h3 {
+    font-size: 15px;
+  }
 }
 
 /* Hard pixel corners everywhere, including legacy utility classes. */

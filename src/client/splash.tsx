@@ -2,11 +2,9 @@ import './index.css';
 import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { InitResponse } from '../shared/raceApi';
+import type { SplashResponse } from '../shared/raceApi';
 import { VaultPreview } from './components/VaultPreview';
-import { installStaticDemo, isStaticDemo } from './staticDemo';
-
-installStaticDemo();
+import { isStaticDemo, raceApi } from './raceClient';
 
 export const Splash = () => {
   const demo = isStaticDemo();
@@ -15,22 +13,35 @@ export const Splash = () => {
       ? '?demo=1'
       : ''
   }`;
-  const [data, setData] = useState<InitResponse | null>(null);
+  const [data, setData] = useState<SplashResponse | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     let active = true;
-    fetch('/api/init')
-      .then(async (response) => {
-        if (!response.ok) return;
-        const value: InitResponse = await response.json();
-        if (active && value.type === 'vaultline-init') setData(value);
-      })
-      .catch(() => {});
+    let rollover: number | undefined;
+    function load() {
+      void raceApi.splash().then(
+        (value) => {
+          if (!active) return;
+          setData(value);
+          setUnavailable(false);
+          rollover = window.setTimeout(
+            load,
+            86_400_000 - (value.serverNow % 86_400_000) + 250
+          );
+        },
+        () => {
+          if (active) setUnavailable(true);
+        }
+      );
+    }
+    load();
     return () => {
       active = false;
+      window.clearTimeout(rollover);
     };
   }, []);
   return (
-    <div className="blueprint-paper flex min-h-screen flex-col items-center justify-between gap-3 px-4 py-4 text-[#f5ebd6]">
+    <div className="blueprint-paper flex min-h-screen flex-col items-center justify-between gap-2 px-3 py-3 text-[#f5ebd6]">
       <div className="flex w-full max-w-md justify-between font-mono text-xs text-[#d4a843]">
         <span>DAILY VAULT RACE</span>
         <span>
@@ -39,8 +50,8 @@ export const Splash = () => {
             : '00:00 UTC'}
         </span>
       </div>
-      <div className="flex w-full max-w-md flex-col items-center gap-3">
-        <div className="pixel-frame w-44 p-1">
+      <div className="flex w-full max-w-md flex-col items-center gap-2">
+        <div className="pixel-frame w-28 p-1 sm:w-40">
           {data ? (
             <VaultPreview layout={data.vault.layout} />
           ) : (
@@ -49,13 +60,13 @@ export const Splash = () => {
         </div>
         <div className="text-center">
           <h1 className="px-title text-3xl text-[#e6c46e]">VAULTLINE</h1>
-          <p className="mt-2 text-base leading-snug">
+          <p className="mt-2 text-base leading-tight">
             Crack today’s vault faster than anyone.
             <br />
             Then build one nobody else can crack.
           </p>
           {data && (
-            <p className="mt-2 font-mono text-sm text-[#99f6e4]">
+            <p className="mt-2 font-mono text-xs text-[#99f6e4]">
               {data.vault.difficulty} · PAR {data.vault.par} ·{' '}
               {data.vault.title}
             </p>
@@ -83,7 +94,9 @@ export const Splash = () => {
           </button>
         )}
         <p className="mt-2 text-center text-sm leading-snug text-[#a8b8cc]">
-          {data?.payoff ?? 'No verified cracks yet. Be the first.'}
+          {unavailable
+            ? 'The live vault preview is unavailable.'
+            : (data?.payoff ?? 'Loading today’s vault…')}
         </p>
         {demo && (
           <p className="mt-1 text-center font-mono text-xs text-[#2dd4bf]">
