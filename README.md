@@ -87,6 +87,17 @@ npm run preview:community
 
 Open `http://127.0.0.1:4173/game.html`. The preview harness uses `test_creator` by default and exposes `/__preview/identity` and `/__preview/clock` only on loopback. It is never mounted in the Devvit build.
 
+### GitHub Pages demo
+
+GitHub Pages can only host static files, so it cannot run the Devvit server, Redis, or Reddit identity. The Pages workflow therefore ships a client-only demo of the expanded game:
+
+- It uses the same 8×8 validation and movement engine as the real server.
+- Seeded rival vaults and archived days make Discover, Challenge and Archive usable immediately.
+- Published vaults, drafts, attempts and statistics persist in `localStorage` for that browser.
+- The demo is enabled only by `VITE_STATIC_DEMO=true` (set in the Pages workflow) or `?demo=1` on a local build. It is never enabled inside Reddit.
+
+The real submission still runs through `npx devvit playtest r/vaultline_heist_dev`.
+
 ---
 
 ## Private Devvit Workflow

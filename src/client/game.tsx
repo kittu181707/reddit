@@ -22,7 +22,10 @@ import { VaultCard } from './components/CommunityCards';
 import { VaultBoard } from './components/VaultBoard';
 import { VaultBuilder } from './components/VaultBuilder';
 import { VaultReveal } from './components/VaultReveal';
+import { installStaticDemo, isStaticDemo } from './staticDemo';
 import { computeBoardTension } from './tension';
+
+installStaticDemo();
 
 type Tab = 'discover' | 'create' | 'profile' | 'archive';
 const tabs: Array<[Tab, string]> = [
@@ -379,6 +382,9 @@ export const App = () => {
             </span>
             <span className="text-[11px] text-[#92abbd]">
               Community heists · {cycle.id}
+              {isStaticDemo() && (
+                <span className="text-[#2dd4bf]"> · local demo</span>
+              )}
             </span>
           </button>
           <div className="flex gap-1.5">

@@ -29,6 +29,7 @@ jobs:
       - name: Build static preview
         env:
           GITHUB_PAGES: 'true'
+          VITE_STATIC_DEMO: 'true'
         run: |
           npm run build
           cp dist/client/splash.html dist/client/index.html

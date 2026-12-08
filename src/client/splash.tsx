@@ -5,8 +5,17 @@ import { createRoot } from 'react-dom/client';
 import type { CommunityInit } from '../shared/community';
 import { HeistCharacter, PixelSprite } from './components/PixelSprites';
 import { DIAMOND_GRID, DIAMOND_PALETTE } from './components/pixelData';
+import { installStaticDemo, isStaticDemo } from './staticDemo';
+
+installStaticDemo();
 
 export const Splash = () => {
+  const demo = isStaticDemo();
+  const demoLink = `./game.html${
+    new URLSearchParams(window.location.search).get('demo') === '1'
+      ? '?demo=1'
+      : ''
+  }`;
   const [data, setData] = useState<CommunityInit | null>(null);
   useEffect(() => {
     let active = true;
@@ -115,18 +124,32 @@ export const Splash = () => {
         </div>
       </div>
       <div className="w-full max-w-md">
-        <button
-          type="button"
-          className="px-btn px-btn--gold min-h-[46px] w-full text-[11px]"
-          onClick={(event) => requestExpandedMode(event.nativeEvent, 'game')}
-        >
-          Enter the vaults
-        </button>
+        {demo ? (
+          <a
+            className="px-btn px-btn--gold flex min-h-[46px] w-full items-center justify-center text-[11px]"
+            href={demoLink}
+          >
+            Enter the vaults
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="px-btn px-btn--gold min-h-[46px] w-full text-[11px]"
+            onClick={(event) => requestExpandedMode(event.nativeEvent, 'game')}
+          >
+            Enter the vaults
+          </button>
+        )}
         <p className="mt-2 text-center text-xs text-[#a8b8cc]">
           {data?.publishedToday
             ? 'Your vault is live. Find your next heist.'
             : 'Prove your escape. Let the community try.'}
         </p>
+        {demo && (
+          <p className="mt-1 text-center font-mono text-[8px] text-[#2dd4bf]">
+            PLAYABLE DEMO · PROGRESS SAVED IN THIS BROWSER
+          </p>
+        )}
       </div>
     </div>
   );
