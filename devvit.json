@@ -55,6 +55,10 @@
       "settle-attempts": {
         "endpoint": "/internal/scheduler/settle-attempts",
         "cron": "* * * * *"
+      },
+      "daily-post": {
+        "endpoint": "/internal/scheduler/daily-post",
+        "cron": "5 0 * * *"
       }
     }
   },
